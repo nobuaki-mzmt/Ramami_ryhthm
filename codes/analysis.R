@@ -83,11 +83,11 @@ ggplot() +
 
 
 ## analysis
-df_LD <- d %>% filter(period == "LD")
+df_LD <- d %>% filter(period == "LD") %>%
+  mutate(time = factor(time, levels = c(8, 12, 16, 20, 0, 4))) 
 df_LD_sum <- df_LD %>% 
   group_by(ind, time) %>%
-  summarise(search_rate = mean(search, na.rm = T), .groups = "drop") %>%
-  mutate(time = factor(time, levels = c(8, 12, 16, 20, 0, 4))) 
+  summarise(search_rate = mean(search, na.rm = T), .groups = "drop") 
 
 plot_separate <- function(df_plot, period = "regular"){
   p <- ggplot(df_plot, aes(x = as.factor(time), y = search_rate))
@@ -123,19 +123,19 @@ plot_separate <- function(df_plot, period = "regular"){
 p1 <- plot_separate(df_LD_sum)
 
 
-df_shift <- d %>% filter(period == "shift")
+df_shift <- d %>% filter(period == "shift") %>%
+  mutate(time = factor(time, levels = c(8, 12, 16, 20, 0, 4))) 
 df_shift_sum <- df_shift %>% 
   group_by(ind, time) %>%
-  summarise(search_rate = mean(search, na.rm = T), .groups = "drop") %>%
-  mutate(time = factor(time, levels = c(12, 16, 20, 0, 4, 8))) 
+  summarise(search_rate = mean(search, na.rm = T), .groups = "drop") 
 p2 <- plot_separate(df_shift_sum)
 
 
-df_DD <- d %>% filter(period == "DD")
+df_DD <- d %>% filter(period == "DD") %>%
+  mutate(time = factor(time, levels = c(8, 12, 16, 20, 0, 4))) 
 df_DD_sum <- df_DD %>% 
   group_by(ind, time) %>%
-  summarise(search_rate = mean(search, na.rm = T), .groups = "drop") %>%
-  mutate(time = factor(time, levels = c(12, 16, 20, 0, 4, 8))) 
+  summarise(search_rate = mean(search, na.rm = T), .groups = "drop")
 p3 <- plot_separate(df_DD_sum, "DD")
 
 library(patchwork)
@@ -143,26 +143,21 @@ p1+p2+p3
 
 
 
-df_LD %>% group_by(time) %>% summarise(search = mean(search, na.rm = T))
-
-
-time <- seq(8,28,4)
-eachmean <- tapply(LD$search, LD[,c("ind","time")], mean, na.rm=T)
-datamean <- apply (eachmean, 2, mean, na.rm=T)
-datamean <- c(datamean[3:6],datamean[1:2])
-datase <- apply (eachmean, 2, se)
-datase<- c(datase[3:6],datase[1:2])
-plot(0, type="n", xlim=c(6,30),ylim=c(0,0.4), ann=F, axes=F)
-polygon(c(18,30,30,18),c(0,0,0.4,0.4), density=d2, angle=a2, col="grey")
-par(new=T);plot(time,datamean,ylim=c(0,0.4),pch=20, xlim=c(6,30), ann=F, axes=F,cex=1.5)
-arrows(time,datamean+datase,time,datamean-datase, angle=90, length=0.1, code=3)
-axis(1,label=c(8,12,16,20,24,4), pos = 0, at = seq(8,28,4), adj = 0, col = 1)
-axis(2, pos = 6, at = seq(0,0.4,0.1), adj = 0, col = 1,las=1)
-head(LD)
-LD$time <- as.factor(LD$time)
-r <- glmer(onlysearch ~ time + sex + (1|colony/ind), family="binomial", data=LD,
-           control = glmerControl(optimizer ='optimx', optCtrl=list(method='L-BFGS-B')))
+r <- glmer(search ~ time + sex + (1|colony/ind), family="binomial", data=df_LD)
 Anova(r)
+multicomparison <- glht(r,linfct=mcp(time="Tukey"))
+summary(multicomparison)
+
+r <- glmer(search ~ time + sex + (1|ind), family="binomial", data=df_shift)
+Anova(r)
+multicomparison <- glht(r,linfct=mcp(time="Tukey"))
+summary(multicomparison)
+
+r <- glmer(search ~ time + sex + (1|ind), family="binomial", data=df_DD)
+Anova(r)
+multicomparison <- glht(r,linfct=mcp(time="Tukey"))
+summary(multicomparison)
+
 #Analysis of Deviance Table (Type II Wald chisquare tests)
 #Response: onlysearch
 #Chisq Df Pr(>Chisq)    
