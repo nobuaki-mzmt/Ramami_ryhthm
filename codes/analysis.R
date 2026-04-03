@@ -83,6 +83,13 @@ ggplot() +
 
 
 ## analysis
+d %>% mutate(
+  hour_after_light = case_when(
+    period == "LD" ~ time - 6,
+    period == "shift" ~ time - 10,
+    period == "DD" ~ time - 10
+  ))
+
 df_LD <- d %>% filter(period == "LD") %>%
   mutate(time = factor(time, levels = c(8, 12, 16, 20, 0, 4))) 
 df_LD_sum <- df_LD %>% 
