@@ -176,21 +176,23 @@
 
 # swarming ----
 {
-  # data
-  df <- read.csv("data_raw/swarming.csv", header=T)
-  
-  df <- df |>
-    dplyr::select(-date, -Ldtime) |>
-    group_by(case, colony, rep) |>
-    complete(day = 1:max(day), 
-             time = 0:23, 
-             fill = list(male = 0, female = 0, total = 0)) |>
-    ungroup() |>
-    mutate(lapsed_time = (day - 1) * 24 + time)
-  
-  ld_regions <- data.frame(
-    xmin = c( 19+(1:6-1)*24),
-    xmax = c( 19+(1:6-1)*24)+12)
+  # data load
+  {
+    df <- read.csv("data_raw/swarming.csv", header=T)
+    
+    df <- df |>
+      dplyr::select(-date, -Ldtime) |>
+      group_by(case, colony, rep) |>
+      complete(day = 1:max(day), 
+               time = 0:23, 
+               fill = list(male = 0, female = 0, total = 0)) |>
+      ungroup() |>
+      mutate(lapsed_time = (day - 1) * 24 + time)
+    
+    ld_regions <- data.frame(
+      xmin = c( 19+(1:6-1)*24),
+      xmax = c( 19+(1:6-1)*24)+12)
+  }
   
   # all data plot
   {
@@ -241,30 +243,64 @@
     }
   }
   
-  df_swarm <- df |> group_by(case) |>
-    mutate(total_prop = total/sum(total)) |>
-    filter(total_prop > 0.3) |>
-    mutate(time = as.numeric(time),
-           time_after_light = case_when(
-             time < 7 ~ time + (24-7),
-             .default = time - 7
-           ))
+  # swarming time distributions
+  {
+    df_swarm <- df |> group_by(case) |>
+      mutate(total_prop = total/sum(total)) |>
+      filter(total_prop > 0.3) |>
+      mutate(time = as.numeric(time),
+             time_after_light = case_when(
+               time < 7 ~ time + (24-7),
+               .default = time - 7
+             ))
+    
+    
+    ld_regions <- data.frame(
+      xmin = c(-.5, 12),
+      xmax = c(0, 24))
+    
+    ggplot() +
+      geom_rect( data = ld_regions,
+                 aes(xmin = xmin, xmax = xmax, ymin = 0, ymax = Inf),
+                 alpha = 0.22, show.legend = FALSE, fill = "grey20")+
+      geom_histogram(data = df_swarm, aes(x = time_after_light), binwidth = 1,
+                     fill = "#86c0fa") +
+      scale_x_continuous(limits = c(-.5, 24.5), breaks = c(0,12,24)) +
+      theme_classic() +
+      labs(x = "Time from light (hours)", 
+           y = "Frequency of swarmming flight occurrence")
+  }
   
-  ld_regions <- data.frame(
-    xmin = c(-.5, 12),
-    xmax = c(0, 24))
+  # stats
+  swarming_threshold <- 0.3 # test 0.2 and 0.4 as well
+
+  # basic stat
+  df_swarm <- df %>%
+    group_by(case, colony) %>%
+    mutate(prop = total / sum(total)) %>%
+    filter(prop > swarming_threshold)|> ungroup()
   
-  ggplot() +
-    geom_rect( data = ld_regions,
-               aes(xmin = xmin, xmax = xmax, ymin = 0, ymax = Inf),
-               alpha = 0.22, show.legend = FALSE, fill = "grey20")+
-    geom_histogram(data = df_swarm, aes(x = time_after_light), binwidth = 1,
-                   fill = "#86c0fa") +
-    scale_x_continuous(limits = c(-.5, 24.5), breaks = c(0,12,24)) +
-    theme_classic() +
-    labs(x = "Time from light (hours)", 
-         y = "Frequency of swarmming flight occurrence")
+  df_swarm |> summarise(median = median(time), mean = mean(time), sd = sd(time))
   
+  # sex effect
+  df_stat_sex <- df %>% filter(time > 8 & time < 19) |>
+    pivot_longer(c(male, female), names_to = "sex", values_to = "count")
+  r <- glmer.nb(count ~ sex * poly(time, 2) - sex + (1|case), 
+             data = df_stat_sex) # removed colony effect due to Singular fit
+  Anova(r)
+  performance::check_overdispersion(r)
+  
+  # colony effect
+  r <- lmer(time ~ colony + (1|case), data = df_swarm)
+  Anova(r)
+  plot(resid(r) ~ fitted(r))
+  qqnorm(resid(r)); qqline(resid(r))
+  
+  # total alate changes the time?
+  r <- lmer(time ~ total  + (1|case) + (1|colony), data = df_swarm)
+  Anova(r)
+  plot(resid(r) ~ fitted(r))
+  qqnorm(resid(r)); qqline(resid(r))
   
   # group size vs synchronization
   df_stat <- df |> group_by(case) |>
@@ -275,12 +311,10 @@
       sync = max(total/sum(total)),
       colony = first(colony)) 
   
-  
-  ggplot(aes(x = total_alate, y = sync)) +
-    geom_point()
-  
-  r <- glmer(cbind(sync_alate,non_sync) ~ total_alate + (1|colony/case), data =df_stat, family = "binomial")
+  r <- glmer(cbind(sync_alate,non_sync) ~ total_alate  + (1|case) + (1|colony),
+             data =df_stat, family = "binomial")
   Anova(r)
+  
 }
 
 # with video analysis data ----
