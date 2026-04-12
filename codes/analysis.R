@@ -275,17 +275,29 @@
   swarming_threshold <- 0.3 # test 0.2 and 0.4 as well
 
   # basic stat
-  df_swarm <- df %>%
+  df_day <- df %>%
+    group_by(case, colony, day) %>%
+    mutate(day_total = sum(total))  |> ungroup() |>
     group_by(case, colony) %>%
-    mutate(prop = total / sum(total)) %>%
-    filter(prop > swarming_threshold)|> ungroup()
+    mutate(all_total = sum(total),
+           day_prop = day_total/sum(total))  |> ungroup() 
+  
+  View(df_day |> group_by(case) |> summarise(max = max(day_prop)))
+  
+  df_swarm <- day_day %>%
+    filter(day_prop > 0.5)
+    group_by(case, colony) %>%
+    mutate(prop = total / sum(total))  |> ungroup() %>%
+    filter(prop > swarming_threshold)|> 
+    group_by(day, case, colony) |> 
+    filter(prop == max(prop)) |> ungroup()
   
   df_swarm |> summarise(median = median(time), mean = mean(time), sd = sd(time))
   
   # sex effect
-  df_stat_sex <- df %>% filter(time > 8 & time < 19) |>
-    pivot_longer(c(male, female), names_to = "sex", values_to = "count")
-  r <- glmer.nb(count ~ sex * poly(time, 2) - sex + (1|case), 
+  df_stat_sex <- df %>% filter(time > 8 & time < 20) |>
+    pivot_longer(c(male, female), names_to = "sex", values_to = "count") |>
+  r <- glmer.nb(count ~ sex * poly(time, 2) + (1|case), 
              data = df_stat_sex) # removed colony effect due to Singular fit
   Anova(r)
   performance::check_overdispersion(r)
