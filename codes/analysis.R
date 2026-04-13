@@ -177,10 +177,24 @@
 # swarming ----
 {
   # data load
+  df <- read.csv("data_raw/swarming.csv", header=T)
+    
+  # data check
   {
-    df <- read.csv("data_raw/swarming.csv", header=T)
+    length(unique(df$colony))
+    # 11 colonies
+    length(unique(df$case))
+    # 25 subgroups
+    
+    df |> group_by(case) |>
+      summarise(total = sum(total)) |>
+      arrange(total)
+    # remove small groups
+    # 13_1      2
+    #  7_1      18
     
     df <- df |>
+      filter(case != "13_1", case != "7_1") |>
       dplyr::select(-date, -Ldtime) |>
       group_by(case, colony, rep) |>
       complete(day = 1:max(day), 
@@ -243,11 +257,78 @@
     }
   }
   
-  # swarming time distributions
+  # stats
   {
-    df_swarm <- df |> group_by(case) |>
-      mutate(total_prop = total/sum(total)) |>
-      filter(total_prop > 0.3) |>
+    swarming_threshold <- 0.4 # test 0.3 and 0.5 as well
+  
+    # basic stat
+    df_day <- df %>%
+      group_by(case, colony, day) %>%
+      mutate(day_total = sum(total))  |> ungroup() |>
+      group_by(case, colony) %>%
+      mutate(all_total = sum(total),
+             day_prop = day_total/sum(total),
+             prop = total/sum(total))  |> ungroup() 
+    
+    # define swarming happened on that day when > 40% swarmed on that day
+    # also peak is the maximum time on the swarmed date
+    df_swarm <- df_day |> filter(day_prop > swarming_threshold) |>
+      group_by(day, case, colony) |> 
+      filter(prop == max(prop)) |> ungroup()
+    # most case gets only 1 value, while 3 have 2 values (2 different swarming dates)
+    # so, case will be removed from random factor
+    
+    dim(df_swarm)
+    
+    # basic stat
+    df_swarm |> summarise(freq = names(which.max(table(time))),
+                          median = median(time),
+                          mean = mean(time), 
+                          sd = sd(time))
+    quantile(df_swarm$time, 0.8)
+    
+    # colony effect
+    r <- lmer(time ~ 1 + (1|colony), data = df_swarm) 
+    # singular fit in anyway (0 colony variation)
+    qqnorm(resid(r)); qqline(resid(r))
+    # remove colony effect from the below analysis
+    
+    # sex effect
+    df_swarm_sex <- df_day |> filter(day_prop > swarming_threshold) |>
+      pivot_longer(c(male, female), names_to = "sex", values_to = "count")|>
+      group_by(day, case, colony, sex) |> 
+      filter(count == max(count)) |> ungroup()
+    r <- lmer(time ~ sex + (1|case), data = df_swarm_sex)
+    Anova(r)
+    ggplot(df_swarm_sex, aes(x=sex, y =time)) + geom_boxplot()
+    qqnorm(resid(r)); qqline(resid(r))
+    
+    # total alate changes the time?
+    r <- lm(time ~ total, data = df_swarm)
+    Anova(r)
+    qqnorm(resid(r)); qqline(resid(r))
+    
+    # group size vs synchronization
+    # reread data not to remove the small groups
+    df <- read.csv("data_raw/swarming.csv", header=T)
+    
+    df_stat <- df |> group_by(case) |>
+      summarise(
+        total_alate = sum(total),
+        sync_alate = max(total),
+        non_sync = sum(total) - max(total),
+        sync = max(total/sum(total)),
+        colony = first(colony)) 
+    r <- glmer(cbind(sync_alate,non_sync) ~ total_alate  + (1|case),
+               data =df_stat, family = "binomial")
+    Anova(r)
+    performance::check_overdispersion(r)
+    # No overdispersion detected.
+  }
+  
+  # plot swarming time distributions
+  {
+    df_swarm <- df_swarm |> group_by(case) |>
       mutate(time = as.numeric(time),
              time_after_light = case_when(
                time < 7 ~ time + (24-7),
@@ -268,182 +349,151 @@
       scale_x_continuous(limits = c(-.5, 24.5), breaks = c(0,12,24)) +
       theme_classic() +
       labs(x = "Time from light (hours)", 
-           y = "Frequency of swarmming flight occurrence")
+           y = "Frequency of swarmming flight occurrence") +
+      theme(aspect.ratio = 1)
   }
-  
-  # stats
-  swarming_threshold <- 0.3 # test 0.2 and 0.4 as well
-
-  # basic stat
-  df_day <- df %>%
-    group_by(case, colony, day) %>%
-    mutate(day_total = sum(total))  |> ungroup() |>
-    group_by(case, colony) %>%
-    mutate(all_total = sum(total),
-           day_prop = day_total/sum(total))  |> ungroup() 
-  
-  View(df_day |> group_by(case) |> summarise(max = max(day_prop)))
-  
-  df_swarm <- day_day %>%
-    filter(day_prop > 0.5)
-    group_by(case, colony) %>%
-    mutate(prop = total / sum(total))  |> ungroup() %>%
-    filter(prop > swarming_threshold)|> 
-    group_by(day, case, colony) |> 
-    filter(prop == max(prop)) |> ungroup()
-  
-  df_swarm |> summarise(median = median(time), mean = mean(time), sd = sd(time))
-  
-  # sex effect
-  df_stat_sex <- df %>% filter(time > 8 & time < 20) |>
-    pivot_longer(c(male, female), names_to = "sex", values_to = "count") |>
-  r <- glmer.nb(count ~ sex * poly(time, 2) + (1|case), 
-             data = df_stat_sex) # removed colony effect due to Singular fit
-  Anova(r)
-  performance::check_overdispersion(r)
-  
-  # colony effect
-  r <- lmer(time ~ colony + (1|case), data = df_swarm)
-  Anova(r)
-  plot(resid(r) ~ fitted(r))
-  qqnorm(resid(r)); qqline(resid(r))
-  
-  # total alate changes the time?
-  r <- lmer(time ~ total  + (1|case) + (1|colony), data = df_swarm)
-  Anova(r)
-  plot(resid(r) ~ fitted(r))
-  qqnorm(resid(r)); qqline(resid(r))
-  
-  # group size vs synchronization
-  df_stat <- df |> group_by(case) |>
-    summarise(
-      total_alate = sum(total),
-      sync_alate = max(total),
-      non_sync = sum(total) - max(total),
-      sync = max(total/sum(total)),
-      colony = first(colony)) 
-  
-  r <- glmer(cbind(sync_alate,non_sync) ~ total_alate  + (1|case) + (1|colony),
-             data =df_stat, family = "binomial")
-  Anova(r)
   
 }
 
 # with video analysis data ----
 {
-  df <- read.csv("data_raw/video_search.csv", header = T)
-  
-  df <- df |> mutate(
-    id = paste(id, treatment, sep = "_"),
-    search_sec = pmin(search, 3600),
-    search_prop = search_sec / 3600) |>
-    dplyr::select(-search, -funcday, -set, -rep)
-  
-  df_offset <- df |> filter(day == 2, time == 7) |> 
-    dplyr::select(id, off_set = hour)
-  
-  df <- df |> left_join(df_offset, by = "id") |>
-    mutate(real_hour = hour - off_set) |>
-    dplyr::select(-hour, -off_set)
-  
-  df_LD = df|>filter(treatment == "LD")
-  df_DD = df|>filter(treatment == "DD")
+  # data load
+  {
+    df <- read.csv("data_raw/video_search.csv", header = T)
+    
+    df <- df |> mutate(
+      id = paste(id, treatment, sep = "_"),
+      search_sec = pmin(search, 3600),
+      search_prop = search_sec / 3600) |>
+      dplyr::select(-search, -funcday, -set, -rep)
+    
+    df_offset <- df |> filter(day == 2, time == 7) |> 
+      dplyr::select(id, off_set = hour)
+    
+    df <- df |> left_join(df_offset, by = "id") |>
+      mutate(real_hour = hour - off_set) |>
+      dplyr::select(-hour, -off_set)
+    
+    df_LD = df|>filter(treatment == "LD")
+    df_DD = df|>filter(treatment == "DD")
+  }
   
   # plot
   {
-  
-    ld_regions <- data.frame(
-      xmin = seq(-12, 120, 24),
-      xmax = seq(0, 120, 24))
+    # visualize all
+    {
+      ld_regions <- data.frame(
+        xmin = seq(-12, 120, 24),
+        xmax = seq(0, 120, 24))
+      
+      ggplot(df_LD) +
+        geom_rect( data = ld_regions,
+                   aes(xmin = xmin, xmax = xmax, ymin = 0, ymax = Inf),
+                   alpha = 0.22, show.legend = FALSE, fill = "grey20")+
+        geom_line(aes(x = real_hour, y = search_prop)) +
+        facet_wrap(~id)
+    }
     
-    ggplot(df_LD) +
-      geom_rect( data = ld_regions,
-                 aes(xmin = xmin, xmax = xmax, ymin = 0, ymax = Inf),
-                 alpha = 0.22, show.legend = FALSE, fill = "grey20")+
-      geom_line(aes(x = real_hour, y = search_prop)) +
-      facet_wrap(~id)
+    # average
+    {
+      df |> filter(real_hour >= 0) |>
+        mutate(time_after_light = case_when(
+          time < 7 ~ time + 24 - 7,
+          .default = time - 7
+        )) |>
+        group_by(id, time_after_light) |>
+        summarise(search = mean(search_sec)/3600,
+                  treat = first(treatment)) |>
+        ggplot(aes(x = time_after_light, y = search))+
+        stat_summary(
+          fun = mean,
+          fun.min = function(x) mean(x) - sd(x) / sqrt(length(x)),  # -SE
+          fun.max = function(x) mean(x) + sd(x) / sqrt(length(x)),  # +SE
+          geom = "pointrange",
+          size = 0.5,
+          linewidth = 0.7)  +
+        facet_wrap(~treat) +
+        theme_classic()
+    }
   }    
   
-  
-  df_sum <- df |> filter(real_hour >= 0) |>
-    group_by(id) |>
-    summarise(total_time = n() * 3600,
-              search_time = sum(search_sec),
-              search_prop = search_time/total_time,
-              colony = first(colony),
-              sex = first(sex),
-              treatment = first(treatment))
-  
-  ggplot(df_sum, aes(x = treatment, y = search_prop, color = sex)) +
-    geom_point()
-  
-  r <- lm(search_prop ~ treatment * sex, data = df_sum)
-  Anova(r)
-  
-  df |> filter(real_hour >= 0) |>
-    mutate(time_after_light = case_when(
-      time < 7 ~ time + 24 - 7,
-      .default = time - 7
-    )) |>
-    group_by(id, time_after_light) |>
-    summarise(search = mean(search_sec)/3600,
-              treat = first(treatment)) |>
-    ggplot(aes(x = time_after_light, y = search))+
-    stat_summary(
-      fun = mean,
-      fun.min = function(x) mean(x) - sd(x) / sqrt(length(x)),  # -SE
-      fun.max = function(x) mean(x) + sd(x) / sqrt(length(x)),  # +SE
-      geom = "pointrange",
-      size = 0.5,
-      linewidth = 0.7)  +
-    facet_wrap(~treat) +
-    theme_classic()
-  
-  
-  # rhythm analysis
-  
-  rhythm_fitting <- function(df, id_i, period = 24, clock_start = 7,
-                             min_active  = 5) {
-    d <- df |>
-      filter(id == id_i, real_hour >= 0) |>
-      arrange(real_hour) |>
-      mutate(
-        cos24 = cos(2 * pi * real_hour / period),
-        sin24 = sin(2 * pi * real_hour / period)
+  # stat
+  # LD peak analysis
+  {
+    df_peak_next_day <- df_LD %>% 
+      filter(real_hour > 0, real_hour < 25) |>
+      group_by(id, sex, colony) |>
+      summarise(
+        peak_time = time[which.max(search_sec)],
+        total_search = sum(search_sec), .groups = "drop"
+      )  |> filter(total_search > 0)
+    
+    df_peak_across_day <- df_LD %>% 
+      filter(real_hour > 0) |>
+      group_by(id, colony, sex, time) %>%
+      summarise(
+        search_sec = sum(search_sec), .groups = "drop") |>
+      group_by(id, sex, colony) |>
+      summarise(
+        peak_time = time[which.max(search_sec)],
+        total_search = sum(search_sec), .groups = "drop"
       )
     
-    n_active   <- sum(d$search_prop > 0)
-    pct_active <- mean(d$search_prop > 0)
+    # basic stat
+    df_peak_next_day |> summarise(freq = names(which.max(table(peak_time))),
+                          median = median(peak_time),
+                          mean = mean(peak_time), 
+                          sd = sd(peak_time))
+    quantile(df_peak_next_day$peak_time, c(0.1, 0.9))
     
-    # EXCEPTION: return NA row if insufficient activity
-    if (n_active < min_active) {
-      return(tibble(
-        p_rhythm = NA_real_, rhythmic = NA, phase = NA_real_,
-        peak = NA_real_, amp = NA_real_,
-        p_trend = NA_real_, trend = NA_real_, phi = NA_real_,
-        n_total = nrow(d), n_active = n_active, pct_active = pct_active,
-        flag = "insufficient_activity"
-      ))
-    }
+    df_peak_across_day |> summarise(freq = names(which.max(table(peak_time))),
+                                  median = median(peak_time),
+                                  mean = mean(peak_time), 
+                                  sd = sd(peak_time))
+    quantile(df_peak_across_day$peak_time, c(0.1, 0.9))
     
-    fit_full  <- glm(search_prop ~ real_hour + cos24 + sin24,
-                     data = d, family = quasibinomial(link = "logit"))
-    fit_trend <- glm(search_prop ~ real_hour,
-                     data = d, family = quasibinomial(link = "logit"))
-    fit_null  <- glm(search_prop ~ 1,
-                     data = d, family = quasibinomial(link = "logit"))
+    # colony effect
+    r <- lmer(peak_time ~ 1 + (1|colony), data = df_peak) 
+    # singular fit in anyway (0 colony variation)
+    qqnorm(resid(r)); qqline(resid(r))
+    # remove colony effect from the below analysis
     
-    # Check convergence before trusting outputs
-    if (!fit_full$converged) {
-      return(tibble(
-        p_rhythm = NA_real_, rhythmic = NA, phase = NA_real_,
-        peak = NA_real_, amp = NA_real_,
-        p_trend = NA_real_, trend = NA_real_,
-        phi = summary(fit_full)$dispersion,
-        n_total = nrow(d), n_active = n_active, pct_active = pct_active,
-        flag = "convergence_failure"
-      ))
-    }
+    # sex effect
+    r <- lm(peak_time ~ sex , data = df_peak)
+    Anova(r)
+    qqnorm(resid(r)); qqline(resid(r))
+    
+    # total alate changes the time?
+    r <- lm(peak_time ~ total_search, data = df_peak)
+    Anova(r)
+    qqnorm(resid(r)); qqline(resid(r))
+  }
+  
+  # test rhythm at individual level
+  period = 24
+  
+  df_fitting <- df |> filter(real_hour > 0) |>
+    mutate(
+      cos24 = cos(2 * pi * real_hour / period),
+      sin24 = sin(2 * pi * real_hour / period)
+    )
+  
+  low_active <- df_fitting |> group_by(id) |>
+    summarise(
+      n_active   = sum(search_prop > 0)
+    ) |> filter(n_active < 5) |> pull(id)
+  
+  df_fitting <- df_fitting |> filter(!(id %in% low_active))
+  
+  rhythm_fitting <- function(df_fitting, id_i, clock_start = 7) {
+    d <- df_fitting |> filter(id == id_i)
+    
+    d <- d |> mutate(search_prop = logit(search_prop, adjust = 0.001)) 
+    fit_full  <- lm(search_prop ~ real_hour + cos24 + sin24, data = d)
+    fit_trend <- lm(search_prop ~ real_hour, data = d)
+    fit_null  <- lm(search_prop ~ 1, data = d)
+    
+    qqnorm(resid(fit_full)); qqline(resid(fit_full))
     
     lrt_rhythm <- anova(fit_trend, fit_full,  test = "Chisq")
     lrt_trend  <- anova(fit_null,  fit_trend, test = "Chisq")
@@ -463,164 +513,95 @@
       trend      = b_trend,
       phi        = summary(fit_full)$dispersion,
       n_total    = nrow(d),
-      n_active   = n_active,
-      pct_active = pct_active,
       flag       = "ok"
     )
   }
-  sanity_check_plot <- function(df, id_target, period = 24, clock_start = 7) {
-    d <- df |>
-      filter(id == id_target, real_hour >= 0) |>
-      arrange(real_hour) |>
-      mutate(
-        cos24 = cos(2 * pi * real_hour / period),
-        sin24 = sin(2 * pi * real_hour / period)
-      )
-    
-    fit <- glm(search_prop ~ real_hour + cos24 + sin24,
-               data = d, family = quasibinomial(link = "logit"))
-    
-    d |>
-      mutate(
-        fitted = predict(fit, type = "response")
-      ) |>
-      ggplot(aes(x = real_hour)) +
-      geom_point(aes(y = search_prop), alpha = 0.4, size = 1.5) +
-      geom_line(aes(y = fitted), color = "steelblue", linewidth = 1) +
-      scale_x_continuous() +
-      labs(x = "Clock hour", y = "Search proportion",
-           title = id_target,
-           subtitle = paste0("n_active = ", sum(d$search_prop > 0),
-                             ", pct_active = ",
-                             round(mean(d$search_prop > 0), 2))) +
-      theme_classic(base_size = 13) +
-      theme(aspect.ratio = 1)
-  }
   
-  id_list <- unique(df$id)
+  id_list <- unique(df_fitting$id)
   results <- vector("list", length(id_list))
   
   for (i in seq_along(id_list)) {
     cat("Processing", i, "/", length(id_list), ":", id_list[i], "\n")
-    results[[i]] <- rhythm_fitting(df, id_list[i]) |>
+    results[[i]] <- rhythm_fitting(df_fitting, id_list[i]) |>
       mutate(id = id_list[i])
   }
   
-  sanity_check_plot(df, id_list[i])
-  
   results_df <- bind_rows(results) |>
     left_join(distinct(df, id, colony, sex, treatment), by = "id") |>
     relocate(id, colony, sex, treatment)
+  write.csv(results_df, file = "output/rhythmicity.csv")
   
-  # Quick summary of flags
-  results_df |> count(flag)
+  results_df |> filter(treatment == "LD") |>
+    summarise(
+      rhythmic = sum(rhythmic),
+      total = n())
   
+  results_df |> filter(treatment == "LD", rhythmic) |>
+    summarise(
+      mean_phase = mean(phase),
+      sd = sd(phase),
+      total = n())
   
-  ##
-  library(lomb)
+  results_df |> filter(treatment == "DD") |>
+    summarise(
+      rhythmic = sum(rhythmic),
+      total = n())
   
-  lsp_dd <- function(df_DD, id_i, from = 18, to = 30, ofac = 10) {
-    d <- df_DD |>
-      filter(id == id_i) |>
-      arrange(real_hour)
-    
-    if (sum(d$search_prop > 0) < 5) return(NULL)
-    
-    res <- lomb::lsp(d$search_prop, times = d$real_hour,
-                     from = from, to = to,
-                     ofac = ofac, plot = FALSE)
-    
-    tibble(
-      id = id_i,
-      tau       = res$peak.at[1],   # free-running period estimate
-      power     = res$peak,
-      p_lsp     = res$p.value,
-      rhythmic  = res$peak > res$sig.level,
-      n_total   = nrow(d),
-      n_active  = sum(d$search_prop > 0)
-    )
-  }
-  id_list_DD <- unique(df_DD$id)
-  results <- vector("list", length(id_list_DD))
+  # group level
+  df_fitting <- df_fitting |> mutate(search_prop = logit(search_prop, adjust = 0.001))
+  # LD
+  fit_full <- lmer(search_prop ~ real_hour + cos24 + sin24 + (1|id),
+                    data = df_fitting %>% filter(treatment=="LD"))
+                
+  fit_trend <- lmer(search_prop ~ real_hour + (1|id),
+                     data = df_fitting %>% filter(treatment=="LD"))
   
-  for (i in seq_along(id_list_DD)) {
-    cat("Processing", i, "/", length(id_list_DD), ":", id_list_DD[i], "\n")
-    results[[i]] <- lsp_dd(df_DD, id_list_DD[i]) 
-  }
+  fit_null <- lmer(search_prop ~ 1 + (1|id),
+                     data = df_fitting %>% filter(treatment=="LD"))
   
-  results_df <- bind_rows(results) |>
-    left_join(distinct(df_DD, id, colony, sex, treatment), by = "id") |>
-    relocate(id, colony, sex, treatment)
+  lrt_rhythm <- anova(fit_trend, fit_full,  test = "Chisq")
+  lrt_trend  <- anova(fit_null,  fit_trend, test = "Chisq")
   
+  b_cos   <- coef(summary(fit_full))["cos24", "Estimate"]
+  b_sin   <- coef(summary(fit_full))["sin24", "Estimate"]
+  b_trend <- coef(summary(fit_full))["real_hour", "Estimate"]
+  phase   <- atan2(b_sin, b_cos) * period / (2 * pi)
   
-  ##
+  # DD
+  fit_full <- lmer(search_prop ~ real_hour + cos24 + sin24 + (1|id),
+                   data = df_fitting %>% filter(treatment=="DD"))
   
-  scan_period <- function(df, id_i,
-                          period_seq  = seq(18, 30, by = 0.1),
-                          clock_start = 7,
-                          min_active  = 5) {
-    d <- df |>
-      filter(id == id_i, real_hour >= 0) |>
-      arrange(real_hour)
-    
-    if (sum(d$search_prop > 0) < min_active) return(NULL)
-    
-    # Fit cosinor at each candidate period, extract residual deviance
-    deviance_profile <- map_dbl(period_seq, function(p) {
-      d_p <- d |>
-        mutate(
-          cos_p = cos(2 * pi * real_hour / p),
-          sin_p = sin(2 * pi * real_hour / p)
-        )
-      fit <- glm(search_prop ~ real_hour + cos_p + sin_p,
-                 data = d_p, family = quasibinomial(link = "logit"))
-      deviance(fit)
-    })
-    
-    best_idx <- which.min(deviance_profile)
-    tau_est  <- period_seq[best_idx]
-    
-    # Refit at best period for phase/amplitude
-    d_best <- d |>
-      mutate(
-        cos_p = cos(2 * pi * real_hour / tau_est),
-        sin_p = sin(2 * pi * real_hour / tau_est)
-      )
-    fit_best  <- glm(search_prop ~ real_hour + cos_p + sin_p,
-                     data = d_best, family = quasibinomial(link = "logit"))
-    fit_trend <- glm(search_prop ~ real_hour,
-                     data = d_best, family = quasibinomial(link = "logit"))
-    
-    lrt <- anova(fit_trend, fit_best, test = "Chisq")
-    
-    b_cos <- coef(fit_best)["cos_p"]
-    b_sin <- coef(fit_best)["sin_p"]
-    phase <- atan2(b_sin, b_cos) * tau_est / (2 * pi)
-    
-    tibble(
-      id = id_list[i],
-      tau        = tau_est,
-      p_rhythm   = lrt$`Pr(>Chi)`[2],
-      rhythmic   = p_rhythm < 0.05,
-      phase      = phase,
-      amp        = sqrt(b_cos^2 + b_sin^2),
-      phi        = summary(fit_best)$dispersion,
-      n_total    = nrow(d),
-      n_active   = sum(d$search_prop > 0),
-      pct_active = mean(d$search_prop > 0),
-      # Deviance profile for plotting
-      period_seq = list(period_seq),
-      dev_profile = list(deviance_profile)
-    )
-  }
+  fit_trend <- lmer(search_prop ~ real_hour + (1|id),
+                    data = df_fitting %>% filter(treatment=="DD"))
   
-  for (i in seq_along(id_list)) {
-    cat("Processing", i, "/", length(id_list), ":", id_list[i], "\n")
-    results[[i]] <- scan_period(df, id_list[i])
-  }
+  fit_null <- lmer(search_prop ~ 1 + (1|id),
+                   data = df_fitting %>% filter(treatment=="DD"))
   
-  results_df <- bind_rows(results) |>
-    left_join(distinct(df, id, colony, sex, treatment), by = "id") |>
-    relocate(id, colony, sex, treatment)
+  lrt_rhythm <- anova(fit_trend, fit_full,  test = "Chisq")
+  lrt_trend  <- anova(fit_null,  fit_trend, test = "Chisq")
+  
+  b_cos   <- coef(summary(fit_full))["cos24", "Estimate"]
+  b_sin   <- coef(summary(fit_full))["sin24", "Estimate"]
+  b_trend <- coef(summary(fit_full))["real_hour", "Estimate"]
+  phase   <- atan2(b_sin, b_cos) * period / (2 * pi)
+  
+  # overall searching activity (LD vs DD)
+  df_comp <- df |> filter(real_hour > 0) |>
+    mutate(search_prop = logit(search_prop, adjust = 0.001))
+  r <- lmer(search_prop ~ treatment + (1|id), data = df_comp)
+  Anova(r)
+  
+  # in LD treatment, Light is higher than dark?
+  df_LD_comp <- df_comp |> filter(treatment == "LD")
+  r <- lmer(search_prop ~ LD + (1|id), data = df_LD_comp)
+  Anova(r)
+  
+  r <- lmer(search_prop ~ as.factor(time) + (1|id), data = df_LD_comp)
+  Anova(r)
+  
+  df_DD_comp <- df_comp |> filter(treatment == "DD")
+  r <- lmer(search_prop ~ as.factor(time) + (1|id), data = df_DD_comp)
+  Anova(r)
+  
   
 }
