@@ -151,26 +151,58 @@
     
     ggsave(plot = p, filename = "output/phase_comparison.pdf", 
            device = cairo_pdf, family = "Arial", width = 6, height = 3)
+  }
+  
+  # stat
+  {
+    # remove no searching individuals
+    df_LD_stat    <- df_LD    |> group_by(ind) |> filter(sum(search) > 0) |> ungroup()
+    df_shift_stat <- df_shift |> group_by(ind) |> filter(sum(search) > 0) |> ungroup()
+    df_DD_stat    <- df_DD    |> group_by(ind) |> filter(sum(search) > 0) |> ungroup()
     
-    r <- glmer(search ~ time + sex + (1|ind), family="binomial", data=df_LD)
+    # peak shift
+    df_peak_LD <- df_LD_stat %>%
+      group_by(ind) %>%
+      summarize(peak_LD = hour_after_light[which.max(search)])
+    
+    df_peak_shift <- df_shift_stat %>%
+      group_by(ind) %>%
+      summarize(peak_shift = hour_after_light[which.max(search)])
+    
+    df_peak <- left_join(df_peak_LD, df_peak_shift, by="ind") %>%
+      mutate(shift_diff = peak_shift - peak_LD)
+    
+    t.test(df_peak$shift_diff, mu = 0)
+    
+    # compare searching rates across different time points (used for plots)
+    df_LD_stat <- df_LD_stat |> mutate(hour_after_light = as.factor(hour_after_light))
+    r <- glmer(search ~ hour_after_light + sex + (1|colony/ind),
+               family="binomial", data = df_LD_stat)
     Anova(r)
-    multicomparison <- glht(r,linfct=mcp(time="Tukey"))
+    performance::check_overdispersion(r)
+    multicomparison <- glht(r,linfct=mcp(hour_after_light="Tukey"))
     summary(multicomparison)
     
-    r <- glmer(search ~ time + sex + (1|ind), family="binomial", data=df_shift)
+    df_shift_stat <- df_shift_stat |> mutate(hour_after_light = as.factor(hour_after_light))
+    r <- glmer(search ~ hour_after_light + sex + (1|colony/ind), family="binomial", data = df_shift_stat)
     Anova(r)
-    multicomparison <- glht(r,linfct=mcp(time="Tukey"))
+    performance::check_overdispersion(r)
+    multicomparison <- glht(r,linfct=mcp(hour_after_light="Tukey"))
     summary(multicomparison)
     
-    r <- glmer(search ~ time + sex + (1|ind), family="binomial", data=df_DD)
+    r <- glmer(search ~ time + sex + (1|colony/ind), family="binomial", data=df_DD)
     Anova(r)
     multicomparison <- glht(r,linfct=mcp(time="Tukey"))
     summary(multicomparison)
     
     # shift timing
-    x <- rbind( table(d[d$hours==116,]$search), table(d[d$hours==120,]$search) )
-    chisq.test(x)
-    # X-squared = 6.4079, df = 1, p-value = 0.01136
+    df_focus <- df %>%
+      filter(hours %in% c(116, 120)) %>%
+      mutate(period = ifelse(hours == 116, "pre", "post"))
+    r <- glmer(search ~ period + (1|colony/ind), family="binomial", data=df_focus)
+    performance::check_overdispersion(r)
+    Anova(r)
+    
   }
 }
 
