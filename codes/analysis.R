@@ -169,6 +169,16 @@
       group_by(ind) %>%
       summarize(peak_shift = hour_after_light[which.max(search)])
     
+    df_peak_LD |> summarise(freq = names(which.max(table(peak_LD))),
+                                    median = median(peak_LD),
+                                    mean = mean(peak_LD), 
+                                    sd = sd(peak_LD))
+    
+    df_peak_shift |> summarise(freq = names(which.max(table(peak_shift))),
+                            median = median(peak_shift),
+                            mean = mean(peak_shift), 
+                            sd = sd(peak_shift))
+    
     df_peak <- left_join(df_peak_LD, df_peak_shift, by="ind") %>%
       mutate(shift_diff = peak_shift - peak_LD)
     
