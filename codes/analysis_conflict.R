@@ -10,6 +10,8 @@
   library(dplyr)
   library(tidyr)
   library(tidyverse)
+  library(broom)
+  
   
   library(ggplot2)
   library(ggrepel)
@@ -23,7 +25,6 @@
   library(multcomp)
 }
 
-<<<<<<< Updated upstream
 # shifting experiments ----
 {
   # data
@@ -747,5 +748,28 @@ plot_separate <- function(df_plot, period = "regular"){
   r <- lmer(search_prop ~ as.factor(time) + (1|id), data = df_DD_comp)
   Anova(r)
   
-  
+  df_comp |> filter(treatment == "LD") |>
+    group_by(colony, sex, id, day) |>
+    summarise(search_sec = sum(search_sec)) |>
+    filter(search_sec > 0) |>
+    ggplot(aes(x = search_sec/60)) +
+    geom_histogram(binwidth = 10)
 }
+
+
+
+df <- read.csv("data_raw/sex_ratio.csv", header = T)
+df <- df |> mutate(logit_ratio = log(maleratio / (1 - maleratio)))
+
+normality_results <- shapiro.test(df$logit_ratio) |> 
+  broom::tidy() |> 
+  mutate(test = "Shapiro-Wilk")
+
+t_test_results <- t.test(df$logit_ratio, mu = 0) |> 
+  broom::tidy() |> 
+  mutate(test = "One-Sample t-test")
+
+final_results <- bind_rows(normality_results, t_test_results) |> 
+  dplyr::select(test, estimate, statistic, p.value, everything())
+
+print(final_results)
