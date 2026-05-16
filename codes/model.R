@@ -104,3 +104,111 @@ ggsave(filename = "output/model_results.pdf",
        device = cairo_pdf, family = "Arial",
        width = 4, height = 4)
 
+# evolutionar analysis
+
+library(deSolve)
+library(tidyverse)
+library(pbapply)
+library(scico)
+A_t_fun <- function(t, A0, P, k1 = 1, k2 = 1) {
+  if (P > 0) {
+    num <- A0 * k2 * P
+    denom <- (0.5 * A0 * k1 + k2 * P) * exp(k2 * P * t) - 0.5 * A0 * k1
+    return(num / denom)
+  } else {
+    return(2 * A0 / (2 + A0 * k1 * t))
+  }
+}
+
+mutant_ode <- function(t, state, params) {
+  with(as.list(c(state, params)), {
+    A_t <- A_t_fun(t, A0, P, k1, k2)
+    mate_rate <- ifelse(t <= TR, k1 * A_t, 0)
+    pred_rate <- k2 * P
+    
+    dS <- -(mate_rate + pred_rate) * S
+    dE <- mate_rate * S
+    dD <- pred_rate * S
+    
+    list(c(dS, dE, dD))
+  })
+}
+
+solve_mutant <- function(TI, TR, A0, P, k1 = 1, k2 = 1) {
+  out <- ode(
+    y = c(S = 1, E = 0, D = 0),
+    times = seq(0, TI, by = 0.01),
+    func = mutant_ode,
+    parms = list(TR = TR, A0 = A0, P = P, k1 = k1, k2 = k2)
+  )
+  
+  as.data.frame(out)
+}
+
+calc_SE <- function(df, TI, n = 2, Qsurvival = 1) {
+  idx <- which.min(abs(df$time - TI))
+  ST <- df$S[idx]
+  ET <- df$E[idx]
+  S_eff <- ST * Qsurvival
+  return(ET * (1 - S_eff^n) / (1 - S_eff))
+}
+
+calc_fitness <- function(TI, TR, A0, P, n = 2, Qsurvival = 1) {
+  calc_SE(
+    df = solve_mutant(TI = TI, TR = TR, A0 = A0, P = P),
+    TI = TI,
+    n = n,
+    Qsurvival = Qsurvival
+  )
+}
+
+build_PIP <- function(A0 = 0.5, P = 0.25, n = 2, Qsurvival = 1) {
+  
+  T_vals <- seq(0.5, 24, by = 0.5)
+  
+  grid <- expand.grid(TR = T_vals, TI = T_vals)
+  
+  grid$resident_fit <- mapply(
+    function(TR) calc_fitness(
+      TI = TR, TR = TR, A0 = A0, P = P,
+      n = n, Qsurvival = Qsurvival
+    ),
+    grid$TR
+  )
+  
+  grid$mutant_fit <- mapply(
+    function(TR, TI) calc_fitness(
+      TI = TI, TR = TR, A0 = A0, P = P,
+      n = n, Qsurvival = Qsurvival
+    ),
+    grid$TR, grid$TI
+  )
+  
+  grid$invasion <- grid$mutant_fit > grid$resident_fit
+  
+  grid
+}
+
+pip <- build_PIP(A0 = 0.5, P = 0.25, n = 6, Qsurvival = 0.9)
+
+ggplot(pip, aes(TR, TI)) +
+  geom_raster(aes(fill = invasion)) +
+  scale_fill_manual(values = c("black", "white")) +
+  coord_equal() +
+  theme_classic(base_size = 11) +
+  labs(
+    x = "Resident search duration",
+    y = "Mutant search duration"
+  ) +
+  theme(
+    aspect.ratio = 1,
+    legend.position = "none"
+  )
+
+ggsave(
+  "output/PIP_mechanistic.pdf",
+  device = cairo_pdf,
+  family = "Arial",
+  width = 4,
+  height = 4
+)
