@@ -217,105 +217,6 @@
     r <- glmer(search ~ period + (1|colony/ind), family="binomial", data=df_focus)
     performance::check_overdispersion(r)
     Anova(r)
-    
-=======
-# data
-d <- read.csv("data_raw/shift_search.csv", header = TRUE)
-
-df_plot <- d %>%
-  group_by(hours, sex) %>%
-  summarise(searching_rate = mean(search, na.rm = TRUE), .groups = "drop")
-
-ld_regions <- data.frame(
-  xmin = c( seq( 2,  98, 24), 102, seq(126, 197, 24), 198),
-  xmax = c( seq(14, 102, 24), 102, 114, seq(138, 198, 24), 302),
-  treatment = c(rep("Normal", 5), rep("Shifted", 4), rep("Constant", 1))
-)
-ld_regions$treatment <- factor(ld_regions$treatment, 
-                               levels = c("Normal", "Shifted", "Constant"))
-label_data <- df_plot %>%
-  group_by(sex) %>%
-  filter(hours == max(hours)) %>%
-  ungroup()
-
-seg_h <- 1.05
-tex_h <- 1.09
-ggplot() +
-  geom_rect(
-    data = ld_regions,
-    aes(xmin = xmin, xmax = xmax, ymin = 0, ymax = 1, fill  = treatment),
-    alpha = 0.22, show.legend = FALSE
-  ) +
-  scale_fill_manual(values = c( "Normal"   = "grey20", "Shifted"  = "#1A3A5A",
-                                "Constant" = "#4A2C40")) +
-  geom_text_repel( data = label_data,
-    aes(x = hours, y = searching_rate, label = sex, color = sex),
-    direction     = "y",
-    nudge_x       = 5,
-    segment.size  = 0.3,
-    size          = 3.5,
-    show.legend   = FALSE
-  ) +
-  annotate("segment", x = 2,   xend = 97,  y = seg_h, yend = seg_h, linewidth = 0.4, color = "grey20") +
-  annotate("segment", x = 98,   xend = 102,  y = seg_h, yend = seg_h, linewidth = 0.4, color = "grey50") +
-  annotate("segment", x = 103, xend = 102+24*4-2, y = seg_h, yend = seg_h, linewidth = 0.4, color = "#1A3A5A") +
-  annotate("segment", x = 200, xend = 302, y = seg_h, yend = seg_h, linewidth = 0.4, color = "#4A2C40") +
-  annotate("text",    x = 49,  y = tex_h, label = "Normal LD",   size = 3, color = "grey40") +
-  annotate("text",    x = 100,  y = tex_h, label = "Lag",   size = 3, color = "grey40") +
-  annotate("text",    x = 150, y = tex_h, label = "Shifted",     size = 3, color = "grey40") +
-  annotate("text",    x = 250, y = tex_h, label = "Constant dark", size = 3, color = "grey40") +
-  scale_color_manual(values = c("M" = "#185FA5", "F" = "#D4537E")) +
-  geom_line(data = df_plot, 
-            aes(x = hours, y = searching_rate, color = sex), 
-            linewidth = 1) +
-  scale_x_continuous(breaks = seq(0, 300, 24)) +
-  scale_y_continuous(breaks = seq(0, 1, 0.5), labels = c(0, 0.5, 1)) +
-  scale_color_manual(values = c("M" = "#185FA5", "F" = "#D4537E")) +
-  
-  labs(
-    x = "Spend Time (h)", 
-    y = "Searching Rate",
-    fill = "Dark Period Type:",
-    color = "Sex:"
-  ) +
-  theme_classic() +
-  theme(
-    panel.grid = element_blank(),
-    legend.position = "none",
-    aspect.ratio = 1/2
-  )
-
-
-## analysis
-d <- d %>% mutate(
-  hour_after_light = case_when(
-    period == "LD" ~ time - 6,
-    period == "shift" ~ time - 10,
-    period == "DD" ~ time - 10
-  )) %>%
-  mutate(hour_after_light = factor(hour_after_light)) 
-
-df_LD <- d %>% filter(period == "LD") 
-df_LD_sum <- df_LD %>% 
-  group_by(ind, time) %>%
-  summarise(search_rate = mean(search, na.rm = T), .groups = "drop") 
-
-plot_separate <- function(df_plot, period = "regular"){
-  p <- ggplot(df_plot, aes(x = as.factor(time), y = search_rate))
-  if(period == "DD"){
-    p <- p + annotate("rect", xmin = 0.5, xmax = 6.5,
-                      ymin = 0, ymax = 0.5,
-                      fill = "grey20", alpha = 0.3)
-  } else{
-    p <- p + annotate("rect",
-                     xmin = 3.5, xmax = 6.5,   # factor positions for 20 and 0
-                     ymin = -0, ymax = 0.5,
-                     fill = "grey20", alpha = 0.3) +
-      annotate("rect",
-               xmin = 0.5, xmax = 0.5,   # wraps around: position 1 = "8" is still light
-               ymin = -0, ymax = 0.5,
-               fill = "grey20", alpha = 0.3)
->>>>>>> Stashed changes
   }
 }
 
@@ -491,7 +392,7 @@ plot_separate <- function(df_plot, period = "regular"){
                  alpha = 0.22, show.legend = FALSE, fill = "grey20")+
       geom_histogram(data = df_swarm, aes(x = time_after_light), binwidth = 1,
                      fill = "#86c0fa") +
-      scale_x_continuous(limits = c(-.5, 24.5), breaks = c(0,12,24)) +
+      scale_x_continuous(limits = c(-.5, 24.5), breaks = c(0:24)) +
       theme_classic() +
       labs(x = "Time from light (hours)", 
            y = "Frequency of swarmming flight occurrence") +
@@ -598,18 +499,18 @@ plot_separate <- function(df_plot, period = "regular"){
     quantile(df_peak_across_day$peak_time, c(0.1, 0.9))
     
     # colony effect
-    r <- lmer(peak_time ~ 1 + (1|colony), data = df_peak) 
+    r <- lmer(peak_time ~ 1 + (1|colony), data = df_peak_across_day) 
     # singular fit in anyway (0 colony variation)
     qqnorm(resid(r)); qqline(resid(r))
     # remove colony effect from the below analysis
     
     # sex effect
-    r <- lm(peak_time ~ sex , data = df_peak)
+    r <- lm(peak_time ~ sex , data = df_peak_across_day)
     Anova(r)
     qqnorm(resid(r)); qqline(resid(r))
     
     # total alate changes the time?
-    r <- lm(peak_time ~ total_search, data = df_peak)
+    r <- lm(peak_time ~ total_search, data = df_peak_across_day)
     Anova(r)
     qqnorm(resid(r)); qqline(resid(r))
   }
@@ -692,6 +593,27 @@ plot_separate <- function(df_plot, period = "regular"){
       rhythmic = sum(rhythmic),
       total = n())
   
+  plot_df <- results_df %>%
+    count(treatment, rhythmic)
+  
+  ggplot(plot_df, aes(x = treatment, y = n, fill = rhythmic)) +
+    geom_bar(stat = "identity", position = "fill", width = 0.4) +
+    geom_text(
+      aes(label = n),
+      position = position_fill(vjust = 0.5),
+      size = 5
+    ) +
+    coord_flip()+
+    scale_fill_viridis_d()+
+    scale_y_continuous(labels = scales::percent, breaks = c(0,0.5,1)) +
+    labs(x = "", y = "Proportion", fill = "Rhythmic") +
+    theme_classic(base_size = 11) +
+    theme(aspect.ratio = 4/3, 
+          legend.position = "top")
+  
+  ggsave("output/rhythmic_prop.pdf", device = cairo_pdf, family = "Arial",
+         width = 3, height = 4)
+  
   # group level
   df_fitting <- df_fitting |> mutate(search_prop = logit(search_prop, adjust = 0.001))
   # LD
@@ -756,8 +678,7 @@ plot_separate <- function(df_plot, period = "regular"){
     geom_histogram(binwidth = 10)
 }
 
-
-
+# sex ratio ----
 df <- read.csv("data_raw/sex_ratio.csv", header = T)
 df <- df |> mutate(logit_ratio = log(maleratio / (1 - maleratio)))
 

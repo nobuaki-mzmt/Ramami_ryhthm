@@ -58,30 +58,49 @@ compare_T <- function(A0, P, n = 2, Qsurvival =1) {
   data.frame(T_vals = T_vals, SE = SE_vals)
 }
 
-df <- compare_T(A0 = 0.5, P = 0.1, n = 3, Qsurvival = 0.6)
-best_T <- df[which(df$SE == max(df$SE)),]$T_vals
+library(pbapply)
 
-P_vals <- seq(0, 1, by = 0.05)
-surv_vals <- seq(0, 1, by = 0.05)
-res <- expand.grid(P = P_vals, survival = surv_vals)
-res$best_T <- NA
-res$best_SE <- NA
+P_vals <- seq(0, 1, by = 0.01)
+Q_vals <- seq(0, 1, by = 0.01)
 
-for (i in seq_len(nrow(res))) {
-  df <- compare_T(A0 = 0.5, P = res$P[i], survival = res$survival[i])
+res <- expand.grid(P = P_vals, Qsurvival = Q_vals)
+
+out <- pblapply(seq_len(nrow(res)), function(i) {
+  
+  df <- compare_T(
+    A0 = 0.5,
+    P = res$P[i],
+    n = 6,
+    Qsurvival = res$Qsurvival[i]
+  )
   
   idx <- which.max(df$SE)
   
-  res$best_T[i]  <- df$T[idx]
-  res$best_SE[i] <- df$SE[idx]
-}
+  c(
+    best_T = df$T[idx],
+    best_SE = df$SE[idx]
+  )
+})
 
-df <- compare_T(A0 = 0.5, P = 0.99, survival = 0)
-plot(df)
+out <- do.call(rbind, out)
+res$best_T  <- out[, "best_T"]
+res$best_SE <- out[, "best_SE"]
 
+library(scico)
 
-ggplot(res, aes(x = P, y = survival, fill = best_T)) +
-  geom_tile() +
-  scale_fill_viridis_c() +
-  theme_minimal() +
-  coord_fixed()
+ggplot(res, aes(x = P, y = Qsurvival)) +
+  geom_raster(aes(fill = best_T)) +
+  geom_contour(aes(z = best_T), breaks = 23.5,
+    color = "white", linewidth = 1.5) +
+  scale_fill_scico(palette = "batlow") +
+  coord_cartesian(xlim=c(0, 1), ylim=c(0, 1))+
+  scale_x_continuous(breaks = seq(0, 1, 0.5), labels = c("0", "0.5", "1"))+
+  scale_y_continuous(breaks = seq(0, 1, 0.5), labels = c("0", "0.5", "1"))+
+  theme_classic(base_size = 11) +
+  labs(x = "P", y = "Q") +
+  theme(aspect.ratio = 1)
+
+ggsave(filename = "output/model_results.pdf", 
+       device = cairo_pdf, family = "Arial",
+       width = 4, height = 4)
+
