@@ -7,7 +7,7 @@
   library(tidyverse)
   library(broom)
   
-  
+  library(svglite)
   library(ggplot2)
   library(ggrepel)
   library(patchwork)
@@ -359,12 +359,53 @@
         sync_alate = max(total),
         non_sync = sum(total) - max(total),
         sync = max(total/sum(total)),
-        colony = first(colony)) 
-    r <- glmer(cbind(sync_alate,non_sync) ~ total_alate  + (1|case),
-               data =df_stat, family = "binomial")
+        colony = first(colony),
+        max_time = time[which.max(total)],
+        .groups = "drop")
+    r <- glmer(cbind(sync_alate, non_sync) ~ total_alate + (1|case),
+               data = df_stat, family = "binomial")
+    
     Anova(r)
-    performance::check_overdispersion(r)
-    # No overdispersion detected.
+    performance::check_overdispersion(r)   # No overdispersion detected.
+    
+    newdat <- data.frame(total_alate = seq(min(df_stat$total_alate),
+                                           max(df_stat$total_alate),
+                                           length.out = 100))
+    
+    newdat$pred_sync <- predict(r, newdata = newdat,
+                                type = "response", re.form = NA)
+    
+    library(viridis)
+    p1 <- ggplot(df_stat, aes(x = total_alate, y = sync)) +
+      geom_point() +
+      scale_color_viridis(option = "A", end = 0.75) +
+      scale_y_continuous(limits = c(0,1), breaks = c(0,0.5,1), labels = c(0,0.5,1)) +
+      geom_line(data = newdat, aes(y = pred_sync), linewidth = 1, alpha = 0.8, col = "gray50")+
+      labs(x = "Total alates in the nest", y = "Synchronization strength") +
+      theme_classic(base_size = 9) +
+      theme(aspect.ratio = 1)
+    
+    
+    r <- lm(max_time ~ total_alate, data = df_stat)
+    Anova(r)
+    
+    p2 <- ggplot(df_stat, aes(x = total_alate, y = max_time - 7) )+
+      geom_point() +
+        scale_color_viridis(option = "D", end = 0.75) +
+      geom_smooth(method = "lm", se = F, alpha = 0.8, col = "gray50")+
+      scale_y_continuous(limits = c(0,12), breaks = c(0,4,8,12)) +
+      labs(x = "Total alates in the nest", y = "Dispersal peak (hours after light on)") +
+      theme_classic(base_size = 9) +
+      theme(aspect.ratio = 1)
+    
+    ggsave(plot = p1 + p2, filename = "output/colony_size_sync.pdf", 
+           device = cairo_pdf, family = "Arial",
+           width = 6, height = 4)
+    ggsave(p1 + p2, file = "output/colony_size_sync.svg",
+           device = svglite, fix_text_size = FALSE, 
+           width = 6, height = 4, bg = "transparent")
+   
+    
   }
   
   # plot swarming time distributions
