@@ -34,6 +34,38 @@ Package dependencies are managed with `renv`. To reproduce the computational env
 ```r
 install.packages("renv")
 renv::restore()
+```
+
+Run the scripts from the repository root, with the restored project environment
+active and without loading a saved workspace:
+
+```r
+source("codes/analysis.R")
+source("codes/swarming_sensitivity.R")
+source("codes/model.R")
+```
+
+The model script recomputes the full optimization and invasion grids and may
+take substantially longer than the empirical analyses. Scripts write to
+`output/` and `data_fmt/`.
+
+### Data preparation and source copies
+
+The repository inputs include preparation applied to the original records:
+
+- In `shift_search.csv`, `search` corresponds to the original file's
+  mortality-adjusted `netsearch` column. The original `search` column differs
+  at 130 observations; these columns must not be interchanged.
+- In `video_search.csv`, 24 light/dark labels were corrected against the original
+  records. The repository file is comma-delimited; an older source copy with a
+  `.csv` extension is tab-delimited.
+- Missing swarming-hour rows represent no dispersal and are filled with zero
+  for plotting and analysis.
+
+The repository `data_raw/` files are the authoritative inputs for this analysis.
+Use these files rather than alternate copies in the OneDrive analysis folder.
+They include swarming subgroup `13_1` and the value of 2,463 searching seconds
+for colony XII F1 under LD on day 2 at 09:00.
 
 ## Citation
 

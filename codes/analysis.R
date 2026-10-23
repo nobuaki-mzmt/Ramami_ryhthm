@@ -12,9 +12,6 @@
   library(ggrepel)
   library(patchwork)
   
-  library(ggplot2)
-  library(ggrepel)
-  
   library(car)
   library(lme4)
   library(multcomp)
@@ -22,7 +19,7 @@
 
 # shifting experiments ----
 {
-  # data
+  # Retain the original observations; apply exclusions separately within each period.
   d <- read.csv("data_raw/shift_search.csv", header = TRUE)
   
   # overview of time sequence
@@ -39,55 +36,43 @@
     ld_regions$treatment <- factor(ld_regions$treatment, 
                                    levels = c("Normal", "Shifted", "Constant"))
     label_data <- df_plot |>
-      group_by(sex) |>
-      filter(hours == max(hours)) |>
-      ungroup()
+      group_by(sex) |> filter(hours == max(hours)) |> ungroup()
     
     seg_h <- 1.05
     tex_h <- 1.09
-    ggplot() +
-      geom_rect( data = ld_regions,
-        aes(xmin = xmin, xmax = xmax, ymin = 0, ymax = 1, fill  = treatment),
-        alpha = 0.22, show.legend = FALSE) +
-      scale_fill_manual(values = c( "Normal"   = "grey20", "Shifted"  = "#1A3A5A",
+    ggplot() + 
+      geom_rect(data = ld_regions, 
+                aes(xmin = xmin, xmax = xmax, ymin = 0, ymax = 1, fill = treatment),
+                alpha = 0.22, show.legend = FALSE) +
+      scale_fill_manual(values = c( "Normal"  = "grey20", "Shifted" = "#1A3A5A",
                                     "Constant" = "#4A2C40")) +
       geom_text_repel( data = label_data,
-        aes(x = hours, y = searching_rate, label = sex, color = sex),
-        direction     = "y",
-        nudge_x       = 5,
-        segment.size  = 0.3,
-        size          = 3.5,
-        show.legend   = FALSE
-      ) +
-      annotate("segment", x = 2,   xend = 97,  y = seg_h, yend = seg_h, linewidth = 0.4, color = "grey20") +
-      annotate("segment", x = 98,   xend = 102,  y = seg_h, yend = seg_h, linewidth = 0.4, color = "grey50") +
-      annotate("segment", x = 103, xend = 102+24*4-2, y = seg_h, yend = seg_h, linewidth = 0.4, color = "#1A3A5A") +
-      annotate("segment", x = 200, xend = 302, y = seg_h, yend = seg_h, linewidth = 0.4, color = "#4A2C40") +
-      annotate("text",    x = 49,  y = tex_h, label = "Normal LD",   size = 3, color = "grey40") +
-      annotate("text",    x = 100,  y = tex_h, label = "Lag",   size = 3, color = "grey40") +
-      annotate("text",    x = 150, y = tex_h, label = "Shifted",     size = 3, color = "grey40") +
-      annotate("text",    x = 250, y = tex_h, label = "Constant dark", size = 3, color = "grey40") +
-      scale_color_manual(values = c("M" = "#185FA5", "F" = "#D4537E")) +
-      geom_line(data = df_plot, 
-                aes(x = hours, y = searching_rate, color = sex), 
-                linewidth = 1) +
+                       aes(x = hours, y = searching_rate, label = sex, color = sex),
+                       direction  = "y", nudge_x  = 5, segment.size = 0.3,
+                       size = 3.5, show.legend  = FALSE) + 
+      annotate("segment", x = 2,  xend = 97, y = seg_h, yend = seg_h,
+               linewidth = 0.4, color = "grey20") +
+      annotate("segment", x = 98,  xend = 102, y = seg_h, yend = seg_h,
+               linewidth = 0.4, color = "grey50") +
+      annotate("segment", x = 103, xend = 102+24*4-2, y = seg_h, yend = seg_h, 
+               linewidth = 0.4, color = "#1A3A5A") +
+      annotate("segment", x = 200, xend = 302, y = seg_h, yend = seg_h,
+               linewidth = 0.4, color = "#4A2C40") +
+      annotate("text", x = 49, y = tex_h, label = "Normal LD",  size = 3, color = "grey40") +
+      annotate("text", x = 100, y = tex_h, label = "Lag",  size = 3, color = "grey40") +
+      annotate("text", x = 150, y = tex_h, label = "Shifted",  size = 3, color = "grey40") +
+      annotate("text", x = 250, y = tex_h, label = "Constant dark", size = 3, color = "grey40") +
+      geom_line(data = df_plot,  aes(x = hours, y = searching_rate, color = sex),  linewidth = 1) +
       scale_x_continuous(breaks = seq(0, 300, 24)) +
       scale_y_continuous(breaks = seq(0, 1, 0.5), labels = c(0, 0.5, 1)) +
       scale_color_manual(values = c("M" = "#185FA5", "F" = "#D4537E")) +
-      
-      labs(
-        x = "Spend Time (h)", 
-        y = "Searching Rate",
-        fill = "Dark Period Type:",
-        color = "Sex:"
-      ) +
+      labs(x = "Spend Time (h)", y = "Searching Rate", fill = "Dark Period Type:", color = "Sex:") +
       theme_classic() +
       theme(
-        panel.grid = element_blank(),
-        legend.position = "none",
-        aspect.ratio = 1/2
-      )
-  }
+       panel.grid = element_blank(),
+       legend.position = "none",
+       aspect.ratio = 1/2)
+    }
   
   # within each period
   {
@@ -155,34 +140,35 @@
   
   # stat
   {
-    # remove no searching individuals
+    # Original per-period rule: omit individuals with any NA or no observed searching.
     df_LD_stat    <- df_LD    |> group_by(ind) |> filter(sum(search) > 0) |> ungroup()
     df_shift_stat <- df_shift |> group_by(ind) |> filter(sum(search) > 0) |> ungroup()
     df_DD_stat    <- df_DD    |> group_by(ind) |> filter(sum(search) > 0) |> ungroup()
     
-    # peak shift
-    df_peak_LD <- df_LD_stat %>%
-      group_by(ind) %>%
-      summarize(peak_LD = hour_after_light[which.max(search)])
-    
-    df_peak_shift <- df_shift_stat %>%
-      group_by(ind) %>%
-      summarize(peak_shift = hour_after_light[which.max(search)])
-    
-    df_peak_LD |> summarise(freq = names(which.max(table(peak_LD))),
-                                    median = median(peak_LD),
-                                    mean = mean(peak_LD), 
-                                    sd = sd(peak_LD))
-    
-    df_peak_shift |> summarise(freq = names(which.max(table(peak_shift))),
-                            median = median(peak_shift),
-                            mean = mean(peak_shift), 
-                            sd = sd(peak_shift))
-    
-    df_peak <- left_join(df_peak_LD, df_peak_shift, by="ind") %>%
-      mutate(shift_diff = peak_shift - peak_LD)
-    
-    t.test(df_peak$shift_diff, mu = 0)
+    # Descriptive peak bins at four-hour resolution; retain all tied maxima.
+    df_shift_peak_bins <- bind_rows(
+      LD = df_LD_stat, Shifted = df_shift_stat, .id = "condition") |>
+      group_by(condition, ind, hour_after_light) |>
+      summarise(search_rate = mean(search), .groups = "drop") |>
+      group_by(condition, ind) |>
+      filter(search_rate == max(search_rate)) |>
+      ungroup()
+
+    shift_peak_summary <- df_shift_peak_bins |>
+      group_by(condition) |>
+      summarise(
+        individuals = n_distinct(ind),
+        peak_at_6_h = n_distinct(ind[hour_after_light == 6]),
+        .groups = "drop") |>
+      mutate(percent_at_6_h = 100 * peak_at_6_h / individuals)
+
+    for (i in seq_len(nrow(shift_peak_summary))) {
+      cat(sprintf(
+        paste0("%s: maximum mean searching activity included 6 h after light-on ",
+               "in %d/%d individuals (%.1f%%), including tied maxima.\n"),
+        shift_peak_summary$condition[i], shift_peak_summary$peak_at_6_h[i],
+        shift_peak_summary$individuals[i], shift_peak_summary$percent_at_6_h[i]))
+    }
     
     # compare searching rates across different time points (used for plots)
     df_LD_stat <- df_LD_stat |> mutate(hour_after_light = as.factor(hour_after_light))
@@ -194,13 +180,19 @@
     summary(multicomparison)
     
     df_shift_stat <- df_shift_stat |> mutate(hour_after_light = as.factor(hour_after_light))
-    r <- glmer(search ~ hour_after_light + sex + (1|colony/ind), family="binomial", data = df_shift_stat)
-    Anova(r)
+    # Colony variance was estimated as zero; retain the individual intercept.
+    r <- glmer(search ~ hour_after_light + sex + (1|ind),
+               family = "binomial", data = df_shift_stat,
+               control = glmerControl(optimizer = "bobyqa"))
+    print(Anova(r))
     performance::check_overdispersion(r)
     multicomparison <- glht(r,linfct=mcp(hour_after_light="Tukey"))
-    summary(multicomparison)
+    print(summary(multicomparison))
     
-    r <- glmer(search ~ time + sex + (1|colony/ind), family="binomial", data=df_DD)
+    # Colony variance was estimated as zero (singular fit); retain individual identity.
+    r <- glmer(search ~ time + sex + (1|ind),
+               family = "binomial", data = df_DD_stat,
+               control = glmerControl(optimizer = "bobyqa"))
     Anova(r)
     multicomparison <- glht(r,linfct=mcp(time="Tukey"))
     summary(multicomparison)
@@ -209,9 +201,13 @@
     df_focus <- df %>%
       filter(hours %in% c(116, 120)) %>%
       mutate(period = ifelse(hours == 116, "pre", "post"))
-    r <- glmer(search ~ period + (1|colony/ind), family="binomial", data=df_focus)
+    # Omit the zero-variance colony term and use adaptive quadrature for the
+    # sparse paired observations; bobyqa handles numerical optimization.
+    r <- glmer(search ~ period + (1|ind), family = "binomial", data = df_focus,
+               nAGQ = 15,
+               control = glmerControl(optimizer = "bobyqa"))
     performance::check_overdispersion(r)
-    Anova(r)
+    print(Anova(r))
   }
 }
 
@@ -230,12 +226,8 @@
     df |> group_by(case) |>
       summarise(total = sum(total)) |>
       arrange(total)
-    # remove small groups
-    # 13_1      2
-    #  7_1      18
-    
+    # Retain all 25 subgroups for swarming descriptions and Fig. 2.
     df <- df |>
-      filter(case != "13_1", case != "7_1") |>
       dplyr::select(-date, -Ldtime) |>
       group_by(case, colony, rep) |>
       complete(day = 1:max(day), 
@@ -265,37 +257,6 @@
             strip.background = element_blank())
     ggsave("output/search_pattern_video_all.pdf", width = 16, height = 10)
     
-    # old version of plot
-    # created and figured manually 
-    {
-      roundUp <- function(x) ceiling(x/10)*10
-      
-      colony <- 12
-      dcol <- df[df$colony==colony,]
-      TotalMax <- tapply(dcol$total, dcol$rep, max)
-      dRep <- unique(dcol$rep)
-      par(mfrow=c(4,1), pin=c(8,1)/2)
-      for(i in dRep){
-        Range <- roundUp(TotalMax[i]+10)
-        data <- dcol[dcol$rep==i,]
-        hour <- data$time + (data$day-2)*24
-        plot(0,  type="n", axes=F, ann=F, ylim=c(0,Range), xlim=c(4,142), xaxs="i")
-        polygon(c(5,5,7,7),c(Range,0,0,Range), density=30, angle=45, col="grey")
-        for(h in 1:5){
-          unit <- (19+(h-1)*24)
-          polygon(c(unit,unit,unit+12,unit+12),c(Range,0,0,Range), density=30, angle=45, col="grey")
-        }
-        polygon(c(139,139,141,141),c(Range,0,0,Range), density=30, angle=45, col="grey")
-        par(new=T)
-        plot(hour, data$total, type="o", pch=19, axes=F, xaxs="i",
-             ylim=c(0,Range), xlim=c(4,142),
-             ylab="Num of individuals", xlab="Time until light (hour)", main=paste("colony",colony,"rep",i))
-        axis(1, at = seq(1,140,6), label=rep(c(18,0,6,12),6))
-        if(TotalMax[i]<20){ axis(2, at = seq(0, Range, 10))} else {
-          axis(2, at = seq(0, Range, 20))}
-        box()
-      }
-    }
   }
   
   # stats
@@ -316,41 +277,69 @@
     df_swarm <- df_day |> filter(day_prop > swarming_threshold) |>
       group_by(day, case, colony) |> 
       filter(prop == max(prop)) |> ungroup()
-    # most case gets only 1 value, while 3 have 2 values (2 different swarming dates)
-    # so, case will be removed from random factor
-    
-    dim(df_swarm)
+    # Four subgroups contribute events on two days in the full dataset.
     
     # basic stat
-    df_swarm |> summarise(freq = names(which.max(table(time))),
-                          median = median(time),
-                          mean = mean(time), 
-                          sd = sd(time))
-    quantile(df_swarm$time, 0.8)
-    
-    # colony effect
-    r <- lmer(time ~ 1 + (1|colony), data = df_swarm) 
-    # singular fit in anyway (0 colony variation)
-    qqnorm(resid(r)); qqline(resid(r))
-    # remove colony effect from the below analysis
-    
-    # sex effect
-    df_swarm_sex <- df_day |> filter(day_prop > swarming_threshold) |>
+    swarming_summary <- df_swarm |> summarise(
+      events = n(),
+      subgroups = n_distinct(case),
+      colonies = n_distinct(colony),
+      modal_peak_after_light = as.numeric(names(which.max(table(time)))) - 7,
+      mean_peak_after_light = mean(time) - 7,
+      sd_peak = sd(time),
+      proportion_peaks_3_to_6_h = mean(time - 7 >= 3 & time - 7 <= 6),
+      subgroups_with_two_events = sum(table(case) == 2))
+    cat(sprintf(
+      paste0("We observed %d swarming events from %d subgroups in %d colonies, ",
+             "with a modal peak at %.0f h after light-on ",
+             "(mean +/- SD = %.1f +/- %.2f h).\n"),
+      swarming_summary$events, swarming_summary$subgroups, swarming_summary$colonies,
+      swarming_summary$modal_peak_after_light, swarming_summary$mean_peak_after_light,
+      swarming_summary$sd_peak))
+    cat(sprintf("%.1f%% of events peaked between 3 and 6 h after light-on.\n",
+                100 * swarming_summary$proportion_peaks_3_to_6_h))
+    cat(sprintf("%d subgroups contributed swarming events on two days.\n\n",
+                swarming_summary$subgroups_with_two_events))
+
+    # Sex comparison: omit colony XIII, which has no female dispersers.
+    # Keep its events in the descriptive dataset and Fig. 2.
+    # A sex with no dispersers has no peak; average tied positive peak hours.
+    df_swarm_sex_checks <- df_day |> filter(day_prop > swarming_threshold) |>
       pivot_longer(c(male, female), names_to = "sex", values_to = "count")|>
       group_by(day, case, colony, sex) |> 
-      filter(count == max(count)) |> ungroup()
-    r <- lmer(time ~ sex + (1|case), data = df_swarm_sex)
-    Anova(r)
-    ggplot(df_swarm_sex, aes(x=sex, y =time)) + geom_boxplot()
-    qqnorm(resid(r)); qqline(resid(r))
-    
-    # total alate changes the time?
-    r <- lm(time ~ total, data = df_swarm)
-    Anova(r)
-    qqnorm(resid(r)); qqline(resid(r))
+      summarise(
+        sex_total = sum(count),
+        peak_count = max(count),
+        n_peak_hours = if (sum(count) > 0) sum(count == max(count)) else 0L,
+        time = if (sum(count) > 0) mean(time[count == max(count)]) else NA_real_,
+        .groups = "drop") |>
+      mutate(
+        included = colony != 13 & sex_total > 0,
+        exclusion_reason = case_when(
+          colony == 13 ~ "Colony XIII excluded from sex comparison",
+          sex_total == 0 ~ "No dispersers of this sex",
+          .default = ""))
+    df_swarm_sex <- df_swarm_sex_checks |> filter(included)
+    swarm_sex_model <- lmer(time ~ sex + (1|colony/case), data = df_swarm_sex)
+    swarm_sex_test <- as.data.frame(Anova(swarm_sex_model))
+    sex_p <- swarm_sex_test["sex", "Pr(>Chisq)"]
+    sex_p_text <- if (sex_p < 0.001) "< 0.001" else sprintf("= %.3f", sex_p)
+    sex_result <- if (sex_p < 0.05) "Peak timing differed between sexes" else
+      "We detected no clear sex difference in peak timing"
+    cat(sprintf("%s (LMM; chi-square(%d) = %.2f, P %s).\n",
+                sex_result, swarm_sex_test["sex", "Df"],
+                swarm_sex_test["sex", "Chisq"], sex_p_text))
+    cat(sprintf(
+      paste0("The sex comparison used %d sex-specific peaks from %d subgroups ",
+             "in %d colonies, excluding colony XIII.\n"),
+      nrow(df_swarm_sex), n_distinct(df_swarm_sex$case),
+      n_distinct(df_swarm_sex$colony)))
+    # Optional model diagnostics; run separately when checking assumptions.
+    # qqnorm(resid(swarm_sex_model)); qqline(resid(swarm_sex_model))
+    # VarCorr(swarm_sex_model)
     
     # group size vs synchronization
-    # reread data not to remove the small groups
+    # Keep all subgroups for dispersal size and synchronization analyses (Fig. 2).
     df <- read.csv("data_raw/swarming.csv", header=T)
     
     df_stat <- df |> group_by(case) |>
@@ -593,7 +582,6 @@
       amp        = sqrt(b_cos^2 + b_sin^2),
       p_trend    = lrt_trend$`Pr(>Chi)`[2],
       trend      = b_trend,
-      phi        = summary(fit_full)$dispersion,
       n_total    = nrow(d),
       flag       = "ok"
     )
@@ -706,27 +694,23 @@
   r <- lmer(search_prop ~ as.factor(time) + (1|id), data = df_DD_comp)
   Anova(r)
   
-  df_comp |> filter(treatment == "LD") |>
-    group_by(colony, sex, id, day) |>
-    summarise(search_sec = sum(search_sec)) |>
-    filter(search_sec > 0) |>
-    ggplot(aes(x = search_sec/60)) +
-    geom_histogram(binwidth = 10)
 }
 
 # sex ratio ----
-df <- read.csv("data_raw/sex_ratio.csv", header = T)
-df <- df |> mutate(logit_ratio = log(maleratio / (1 - maleratio)))
-
-normality_results <- shapiro.test(df$logit_ratio) |> 
-  broom::tidy() |> 
-  mutate(test = "Shapiro-Wilk")
-
-t_test_results <- t.test(df$logit_ratio, mu = 0) |> 
-  broom::tidy() |> 
-  mutate(test = "One-Sample t-test")
-
-final_results <- bind_rows(normality_results, t_test_results) |> 
-  dplyr::select(test, estimate, statistic, p.value, everything())
-
-print(final_results)
+{
+  df <- read.csv("data_raw/sex_ratio.csv", header = T)
+  df <- df |> mutate(logit_ratio = log(maleratio / (1 - maleratio)))
+  
+  normality_results <- shapiro.test(df$logit_ratio) |> 
+    broom::tidy() |> 
+    mutate(test = "Shapiro-Wilk")
+  
+  t_test_results <- t.test(df$logit_ratio, mu = 0) |> 
+    broom::tidy() |> 
+    mutate(test = "One-Sample t-test")
+  
+  final_results <- bind_rows(normality_results, t_test_results) |> 
+    dplyr::select(test, estimate, statistic, p.value, everything())
+  
+  print(final_results)
+}

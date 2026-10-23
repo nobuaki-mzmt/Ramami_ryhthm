@@ -6,6 +6,15 @@ library(tidyverse)
 library(ggplot2)
 library(scico)
 
+# Parameters verified against the existing Fig. 5 / Fig. S5 outputs.
+# The figure data use A0 = 0.5; the manuscript caption's A0 = 1 is inconsistent.
+# Fig. 5A illustrates T = 3 h; this is not the optimum in the Fig. 5C example.
+figure_parameters <- list(
+  A0 = 0.5, k1 = 1, k2 = 1, n = 6,
+  Fig5A = list(P = 0.25, Qsurvival = 1, search_duration = 3),
+  Fig5C = list(P = 0.5, Qsurvival = 0.5)
+)
+
 # Analysis ----
 {
   # function of A (alate density)
@@ -52,14 +61,26 @@ library(scico)
     return(SE)
   }
   
-  compare_T <- function(A0, P, n = 2, Qsurvival =1) {
+  compare_T <- function(A0, P, n = 2, Qsurvival = 1, k1 = 1, k2 = 1) {
     T_vals <- seq(0.5, 24, by = 0.5)
-    df <- solve_SED(24, A0, P)
+    df <- solve_SED(24, A0, P, k1 = k1, k2 = k2)
     SE_vals <- sapply(T_vals, function(T) {
       calc_SE(df, T, n = n, Qsurvival = Qsurvival)
     })
     data.frame(T_vals = T_vals, SE = SE_vals)
   }
+
+  # Check the optimum for the parameter combination used in Fig. 5C.
+  example_performance <- compare_T(
+    A0 = figure_parameters$A0, P = figure_parameters$Fig5C$P,
+    n = figure_parameters$n, Qsurvival = figure_parameters$Fig5C$Qsurvival,
+    k1 = figure_parameters$k1, k2 = figure_parameters$k2)
+  example_optimum <- example_performance$T_vals[which.max(example_performance$SE)]
+  cat(sprintf("Fig. 5C example: A0 = %.1f, P = %.2f, Q = %.2f, n = %d; optimal T = %.1f h.\n",
+              figure_parameters$A0, figure_parameters$Fig5C$P,
+              figure_parameters$Fig5C$Qsurvival, figure_parameters$n, example_optimum))
+  cat(sprintf("Fig. 5A illustrative search duration: T = %.1f h (not an optimum claim).\n",
+              figure_parameters$Fig5A$search_duration))
   
   # computations
   {
@@ -71,16 +92,17 @@ library(scico)
     out <- pblapply(seq_len(nrow(res)), function(i) {
       
       df <- compare_T(
-        A0 = 0.5,
+        A0 = figure_parameters$A0,
         P = res$P[i],
-        n = 6,
-        Qsurvival = res$Qsurvival[i]
+        n = figure_parameters$n,
+        Qsurvival = res$Qsurvival[i],
+        k1 = figure_parameters$k1, k2 = figure_parameters$k2
       )
       
       idx <- which.max(df$SE)
       
       c(
-        best_T = df$T[idx],
+        best_T = df$T_vals[idx],
         best_SE = df$SE[idx]
       )
     })
@@ -89,7 +111,7 @@ library(scico)
     res$best_T  <- out[, "best_T"]
     res$best_SE <- out[, "best_SE"]
     
-    save(res, file = "data_fmt/model_res.rda")
+    save(res, figure_parameters, file = "data_fmt/model_res.rda")
   }
   
   # plot
@@ -149,22 +171,23 @@ calc_SE <- function(df, TI, n = 2, Qsurvival = 1) {
   return(ET * (1 - S_eff^n) / (1 - S_eff))
 }
 
-calc_fitness <- function(TI, TR, A0, P, n = 2, Qsurvival = 1) {
+calc_fitness <- function(TI, TR, A0, P, n = 2, Qsurvival = 1, k1 = 1, k2 = 1) {
   calc_SE(
-    df = solve_mutant(TI = TI, TR = TR, A0 = A0, P = P),
+    df = solve_mutant(TI = TI, TR = TR, A0 = A0, P = P, k1 = k1, k2 = k2),
     TI = TI, n = n,
     Qsurvival = Qsurvival
   )
 }
 
-build_PIP <- function(A0 = 0.5, P = 0.25, n = 6, Qsurvival = 1) {
+build_PIP <- function(A0 = 0.5, P = 0.25, n = 6, Qsurvival = 1, k1 = 1, k2 = 1) {
   
   T_vals <- seq(0.5, 24, by = 0.5)
   
   resident_fit <- pbsapply(
     T_vals,
     function(TR) {
-      calc_fitness( TI = TR, TR = TR, A0 = A0, P = P, n = n, Qsurvival = Qsurvival )
+      calc_fitness(TI = TR, TR = TR, A0 = A0, P = P, n = n,
+                   Qsurvival = Qsurvival, k1 = k1, k2 = k2)
     }
   )
   
@@ -175,7 +198,8 @@ build_PIP <- function(A0 = 0.5, P = 0.25, n = 6, Qsurvival = 1) {
   
   grid$mutant_fit <- pbmapply(
     function(TR, TI) {
-      calc_fitness( TI = TI, TR = TR, A0 = A0, P = P, n = n, Qsurvival = Qsurvival )
+      calc_fitness(TI = TI, TR = TR, A0 = A0, P = P, n = n,
+                   Qsurvival = Qsurvival, k1 = k1, k2 = k2)
     },
     grid$TR,
     grid$TI
@@ -204,7 +228,9 @@ pip_list <- pblapply(
       "| Q =", param_grid$Qsurvival[i], "\n"
     )
     
-    build_PIP(A0 = 0.5, P = param_grid$P[i], n = 6, Qsurvival = param_grid$Qsurvival[i]
+    build_PIP(A0 = figure_parameters$A0, P = param_grid$P[i],
+              n = figure_parameters$n, Qsurvival = param_grid$Qsurvival[i],
+              k1 = figure_parameters$k1, k2 = figure_parameters$k2
     )
   }
 )

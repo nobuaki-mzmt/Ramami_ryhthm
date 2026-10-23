@@ -2,6 +2,7 @@
 data_raw/record
 data_raw/original
 old
+output
 
 # History files
 .Rhistory
