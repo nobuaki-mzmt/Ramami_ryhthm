@@ -1,21 +1,6 @@
 # analysis.R
 
-# packages ----
-{
-  library(dplyr)
-  library(tidyr)
-  library(tidyverse)
-  library(broom)
-  
-  library(svglite)
-  library(ggplot2)
-  library(ggrepel)
-  library(patchwork)
-  
-  library(car)
-  library(lme4)
-  library(multcomp)
-}
+source("codes/source.R")
 
 # shifting experiments ----
 {
@@ -87,64 +72,20 @@
         .default = hour_after_light))  |>
       mutate(time = factor(time)) 
     
-    df_LD <- df |> filter(period == "LD") 
-    df_LD_sum <- df_LD |> 
-      group_by(ind, hour_after_light) |>
-      summarise(search_rate = mean(search, na.rm = T), .groups = "drop") 
-    
-    plot_separate <- function(df_plot, period = "regular"){
-      p <- ggplot(df_plot, aes(x = as.factor(hour_after_light), y = search_rate))
-      if(period == "DD"){
-        p <- p + annotate("rect", xmin = 0.5, xmax = 6.5, ymin = 0, ymax = 0.5,
-                          fill = "grey20", alpha = 0.3) +
-          labs(x = "Hours after light on (h)", y = "Searching rate")
-      } else{
-        p <- p + annotate("rect", xmin = 3.5, xmax = 6.5,
-                          ymin = -0, ymax = 0.5, fill = "grey20", alpha = 0.3) +
-          annotate("rect", xmin = 0.5, xmax = 0.5, ymin = -0, ymax = 0.5,
-                   fill = "grey20", alpha = 0.3)
-      }
-      p <- p +stat_summary(
-          fun = mean,
-          fun.min = function(x) mean(x) - sd(x) / sqrt(length(x)),  # -SE
-          fun.max = function(x) mean(x) + sd(x) / sqrt(length(x)),  # +SE
-          geom = "pointrange",
-          size = 0.5,
-          linewidth = 0.7) +
-        scale_y_continuous(breaks = c(0, 0.5), labels = c(0,0.5)) +
-        theme_classic() +
-        theme(aspect.ratio = 1)
-    }
-    
-    p1 <- plot_separate(df_LD_sum)
-    
-    
-    df_shift <- df |> filter(period == "shift") 
-    df_shift_sum <- df_shift |> 
-      group_by(ind, hour_after_light) |>
-      summarise(search_rate = mean(search, na.rm = T), .groups = "drop") 
-    p2 <- plot_separate(df_shift_sum)
-    
-    
-    df_DD <- df |> filter(period == "DD") 
-    df_DD_sum <- df_DD |> 
-      group_by(ind, hour_after_light) |>
-      summarise(search_rate = mean(search, na.rm = T), .groups = "drop")
-    p3 <- plot_separate(df_DD_sum, "DD")
-    
-    p <- p1+p2+p3
-    
-    ggsave(plot = p, filename = "output/phase_comparison.pdf", 
-           device = cairo_pdf, family = "Arial", width = 6, height = 3)
+    df_LD <- df |> filter(period == "LD")
+    df_shift <- df |> filter(period == "shift")
+    df_DD <- df |> filter(period == "DD")
+
+    # One selection per treatment period, shared by Fig. 4B and its GLMMs.
+    # sum() deliberately omits the whole individual-period if any value is NA.
+    df_LD_stat <- df_LD |> group_by(ind) |> filter(sum(search) > 0) |> ungroup()
+    df_shift_stat <- df_shift |> group_by(ind) |> filter(sum(search) > 0) |> ungroup()
+    df_DD_stat <- df_DD |> group_by(ind) |> filter(sum(search) > 0) |> ungroup()
   }
-  
+
   # stat
   {
-    # Original per-period rule: omit individuals with any NA or no observed searching.
-    df_LD_stat    <- df_LD    |> group_by(ind) |> filter(sum(search) > 0) |> ungroup()
-    df_shift_stat <- df_shift |> group_by(ind) |> filter(sum(search) > 0) |> ungroup()
-    df_DD_stat    <- df_DD    |> group_by(ind) |> filter(sum(search) > 0) |> ungroup()
-    
+    phase_posthoc <- list()
     # Descriptive peak bins at four-hour resolution; retain all tied maxima.
     df_shift_peak_bins <- bind_rows(
       LD = df_LD_stat, Shifted = df_shift_stat, .id = "condition") |>
@@ -178,7 +119,8 @@
     performance::check_overdispersion(r)
     multicomparison <- glht(r,linfct=mcp(hour_after_light="Tukey"))
     summary(multicomparison)
-    
+    phase_posthoc$LD <- multicomparison
+
     df_shift_stat <- df_shift_stat |> mutate(hour_after_light = as.factor(hour_after_light))
     # Colony variance was estimated as zero; retain the individual intercept.
     r <- glmer(search ~ hour_after_light + sex + (1|ind),
@@ -188,7 +130,8 @@
     performance::check_overdispersion(r)
     multicomparison <- glht(r,linfct=mcp(hour_after_light="Tukey"))
     print(summary(multicomparison))
-    
+    phase_posthoc$Shifted <- multicomparison
+
     # Colony variance was estimated as zero (singular fit); retain individual identity.
     r <- glmer(search ~ time + sex + (1|ind),
                family = "binomial", data = df_DD_stat,
@@ -196,7 +139,8 @@
     Anova(r)
     multicomparison <- glht(r,linfct=mcp(time="Tukey"))
     summary(multicomparison)
-    
+    phase_posthoc$DD <- multicomparison
+
     # shift timing
     df_focus <- df %>%
       filter(hours %in% c(116, 120)) %>%
@@ -208,6 +152,67 @@
                control = glmerControl(optimizer = "bobyqa"))
     performance::check_overdispersion(r)
     print(Anova(r))
+  }
+
+  # Fig. 4B: the same individuals and observations as the period GLMMs.
+  {
+    phase_plot_individuals <- lapply(
+      list(LD = df_LD_stat, Shifted = df_shift_stat, DD = df_DD_stat),
+      function(period_data) period_data |>
+        mutate(hour_after_light = as.numeric(as.character(hour_after_light)))) |>
+      bind_rows(.id = "condition") |>
+      mutate(
+        clock_time = as.numeric(as.character(time)),
+        light_time = as.numeric(as.character(hour_after_light)),
+        display_time = if_else(condition == "DD", clock_time, light_time)) |>
+      group_by(condition, ind, display_time) |>
+      summarise(search_rate = mean(search), .groups = "drop")
+
+    # Error bars describe variation between individual mean searching rates.
+    phase_plot_summary <- phase_plot_individuals |>
+      group_by(condition, display_time) |>
+      summarise(
+        individuals = n(),
+        mean_rate = mean(search_rate),
+        se_rate = sd(search_rate) / sqrt(n()),
+        .groups = "drop")
+
+    # Use the fitted models' adjusted comparisons, not manually assigned letters.
+    set.seed(20261023)
+    phase_letters <- lapply(phase_posthoc, function(test) {
+      multcomp::cld(test)$mcletters$Letters
+    })
+    phase_plot_summary$letters <- mapply(function(condition, time) {
+      unname(phase_letters[[condition]][as.character(time)])
+    }, phase_plot_summary$condition, phase_plot_summary$display_time)
+
+    plot_separate <- function(condition_name) {
+      panel <- phase_plot_summary |> filter(condition == condition_name)
+      # Maintain the manuscript's DD order, using actual clock-time labels.
+      time_order <- if (condition_name == "DD") c(12, 16, 20, 0, 4, 8) else
+        c(2, 6, 10, 14, 18, 22)
+      panel <- panel |> mutate(display_bin = factor(display_time, levels = time_order))
+      ggplot(panel, aes(x = display_bin, y = mean_rate)) +
+        annotate("rect", xmin = if (condition_name == "DD") 0.5 else 3.5,
+                 xmax = 6.5, ymin = -Inf, ymax = Inf,
+                 fill = "grey20", alpha = 0.22) +
+        geom_pointrange(aes(ymin = mean_rate - se_rate, ymax = mean_rate + se_rate),
+                        linewidth = 0.6) +
+        geom_text(aes(y = mean_rate + se_rate + 0.025, label = letters), size = 3.5) +
+        scale_y_continuous(breaks = c(0, 0.25, 0.5)) +
+        coord_cartesian(ylim = c(0, 0.5)) +
+        labs(title = condition_name,
+             x = if (condition_name == "DD") "Time of day (h)" else
+               "Time after light-on (h)",
+             y = "Searching rate") +
+        theme_classic(base_size = 10) +
+        theme(aspect.ratio = 1)
+    }
+
+    p <- plot_separate("LD") + plot_separate("Shifted") + plot_separate("DD")
+    ggsave_pdf_svg(file_name = "phase_comparison", plot = p,
+                   f_width = 7, f_height = 3)
+    print(phase_plot_summary)
   }
 }
 
@@ -255,7 +260,7 @@
       theme(aspect.ratio = 1/3,
             panel.grid = element_blank(),
             strip.background = element_blank())
-    ggsave("output/search_pattern_video_all.pdf", width = 16, height = 10)
+    ggsave_pdf_svg(file_name = "search_pattern_video_all", f_width = 16, f_height = 10)
     
   }
   
@@ -387,12 +392,8 @@
       theme_classic(base_size = 9) +
       theme(aspect.ratio = 1)
     
-    ggsave(plot = p1 + p2, filename = "output/colony_size_sync.pdf", 
-           device = cairo_pdf, family = "Arial",
-           width = 6, height = 4)
-    ggsave(p1 + p2, file = "output/colony_size_sync.svg",
-           device = svglite, fix_text_size = FALSE, 
-           width = 6, height = 4, bg = "transparent")
+    ggsave_pdf_svg(file_name = "colony_size_sync", plot = p1 + p2,
+                   f_width = 6, f_height = 4)
    
     
   }
@@ -635,8 +636,7 @@
     theme(aspect.ratio = 4/3, 
           legend.position = "top")
   
-  ggsave("output/rhythmic_prop.pdf", device = cairo_pdf, family = "Arial",
-         width = 3, height = 4)
+  ggsave_pdf_svg(file_name = "rhythmic_prop", f_width = 3, f_height = 4)
   
   # group level
   df_fitting <- df_fitting |> mutate(search_prop = logit(search_prop, adjust = 0.001))

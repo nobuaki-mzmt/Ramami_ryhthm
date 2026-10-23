@@ -1,12 +1,14 @@
 # Submission working list
 
-Updated 22 October 2026. Based on the repository, working manuscript `draft_RamamiRhythm_work.docx`, working supplement `supplementary_material_work.docx`, and their coauthor comments.
+Updated 23 October 2026. Based on the repository, working manuscript `draft_RamamiRhythm_work.docx`, working supplement `supplementary_material_work.docx`, and their coauthor comments.
 
 **Keep only unfinished work here. Remove each item after completing it, checking the result, and updating any affected manuscript text or figure.** Code locations refer to the audited version (`1fdbe08`) and may move.
 
 ## 1. Fix analysis inconsistencies first
 
 - [ ] **Final numerical check: run all code in order.** After code revisions are complete, run `codes/analysis.R` and `codes/model.R` section by section. Update red values.  Run `codes/swarming_sensitivity.R` as well; its function and for loop now remove colony from singular fits and all three final fits are nonsingular.
+
+- [ ] **Clarify video descriptive versus inferential samples/windows.** The video activity average uses all available individuals (20 LD/12 DD) and real_hour >= 0. Peak/activity comparisons use real_hour > 0; rhythmicity fitting further retains 14 LD/9 DD. These answer different questions, so do not apply the rhythm exclusion to every plot automatically. Confirm whether the time-zero bin should be included in the descriptive plot and make figure sample/window descriptions explicit.
 
 ## 2. Address coauthor comments and manuscript reporting
 
@@ -39,7 +41,7 @@ Fig. 2 stays unchanged and is intentionally omitted. Code locations below refer 
 - [ ] **Fig. 1B — update the swarming histogram to 29 events.** The embedded histogram still shows 26 events (counts at 4/5/6/7/8 h = 10/7/5/2/2), consistent with excluding 7_1 and 13_1. Current all-subgroup counts at 4/5/6/7/8/10/11 h = 10/7/6/2/2/1/1 (29 events). Keep the artwork; update the histogram and verify the video-activity overlay separately, which has no standalone combined output.
 - [ ] **Fig. 3 — retain the verified proportions; document manual trace assembly.** Rerun rhythmic_prop.pdf agrees with the embedded bars: LD 12 rhythmic + 2 arrhythmic, DD 3 + 6. The caption now correctly identifies individual LMs. Representative traces are manually assembled; document their source.
 - [ ] **Fig. 4A — activity through the light shift.** `codes/analysis.R:29–94` (overview), `208–214` (rapid-shift test). Save the overview and check the significance annotation against the final test.
-- [ ] **Fig. 4B — align plotted population, time labels, and shifted letters.** The rerun phase_comparison.pdf plots individual means from unfiltered period data; GLMMs use *_stat. LD 6 h mean is 0.32368 in the rerun plot versus 0.39931 for retained individuals (the embedded figure is about 0.40). Decide the display population and state it consistently. DD output is labeled hours after light-on; manuscript uses clock time (12/16/20/0/4/8). Recheck shifted letters: 2 versus 22 h is no longer significant (Tukey-adjusted P about 0.0786), but the embedded labels imply significance. LD and DD significance patterns remain compatible; letter names themselves are arbitrary.
+- [ ] **Fig. 4B — replace the manuscript panel with the verified output.** Code now shares *_stat selections with the GLMMs (72 LD, 54 shifted, 33 DD individuals), plots individual mean searching rates +/- SE, and obtains letters from the actual Tukey objects. DD uses clock time in order 12/16/20/0/4/8; only LD/shifted use hours after light-on. Updated output/phase_comparison.pdf and .svg are generated and verified. Insert/update the manual manuscript figure; the shifted 2-vs-22-h comparison is nonsignificant.
 - [ ] **Fig. 5A — mechanistic curves.** `codes/model.R:21–83` defines the functions and records A0 = 0.5, P = 0.25, Q = 1, illustrative T = 3 h, but the panel generator is missing. Recover/add its source without changing the existing figure.
 - [ ] **Fig. 5C — single invasion panel.** `codes/model.R` evolutionary functions and grid/export; `output/PIP_mechanistic.pdf` is the standalone PIP, not the mechanistic curves for panel A. Its 48-by-48 raster exactly matches the center P = Q = 0.5 panel in S5. Add the standalone export to the code using A0 = 0.5, k1 = k2 = 1, n = 6; keep the existing figure. The manuscript optimum wording is corrected.
 - [ ] **Fig. S1 — add colony XIII and correct the threshold label.** Embedded S1 has 24 subgroup traces and no colony XIII; the rerun all-subgroup output has 25, including 13_1. The red-arrow legend says >30%, while the main analysis uses >40%; update the arrows/legend or explicitly identify a different display threshold. Rename search_pattern_video_all.pdf to identify swarming.

@@ -21,6 +21,7 @@ This study investigate the temporal patterns of mate search activity in a termit
 - `codes/`: Scripts for analyses, modeling, and visualization.
   - [`analysis.R`](./codes/analysis.R): emprical data analysis
   - [`model.R`](./codes/model.R): mathematical modeling
+  - [`source.R`](./codes/source.R): shared PDF and SVG figure export helper
 
 ## Setup & Dependencies
 
@@ -48,6 +49,8 @@ source("codes/model.R")
 The model script recomputes the full optimization and invasion grids and may
 take substantially longer than the empirical analyses. Scripts write to
 `output/` and `data_fmt/`.
+Figure exports use `ggsave_pdf_svg()` to write matching PDF and SVG files with
+the same dimensions, using Arial for PDFs and transparent backgrounds for SVGs.
 
 ### Data preparation and source copies
 

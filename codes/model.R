@@ -1,10 +1,5 @@
-# library ----
 
-library(deSolve)
-library(pbapply)
-library(tidyverse)
-library(ggplot2)
-library(scico)
+source("codes/source.R")
 
 # Parameters verified against the existing Fig. 5 / Fig. S5 outputs.
 # The figure data use A0 = 0.5; the manuscript caption's A0 = 1 is inconsistent.
@@ -130,9 +125,7 @@ figure_parameters <- list(
       labs(x = "P", y = "Q") +
       theme(aspect.ratio = 1)
     
-    ggsave(filename = "output/model_results.pdf", 
-           device = cairo_pdf, family = "Arial",
-           width = 4, height = 4)
+    ggsave_pdf_svg(file_name = "model_results", f_width = 4, f_height = 4)
   }
 }
 
@@ -213,20 +206,13 @@ build_PIP <- function(A0 = 0.5, P = 0.25, n = 6, Qsurvival = 1, k1 = 1, k2 = 1) 
   grid
 }
 
-param_grid <- expand.grid(
-  P = c(0.25, 0.5, 1),
-  Qsurvival = c(0.25, 0.5, 1)
-)
+param_grid <- expand.grid(P = c(0.25, 0.5, 1), Qsurvival = c(0.25, 0.5, 1))
 
 pip_list <- pblapply(
   seq_len(nrow(param_grid)),
   function(i) {
     
-    cat(
-      "\nRunning:",
-      "P =", param_grid$P[i],
-      "| Q =", param_grid$Qsurvival[i], "\n"
-    )
+    cat("\nRunning:", "P =", param_grid$P[i], "| Q =", param_grid$Qsurvival[i], "\n")
     
     build_PIP(A0 = figure_parameters$A0, P = param_grid$P[i],
               n = figure_parameters$n, Qsurvival = param_grid$Qsurvival[i],
@@ -237,14 +223,10 @@ pip_list <- pblapply(
 
 pip_all <- bind_rows(pip_list)
 
-ggplot(
-  pip_all |> 
-    mutate(
-      P_lab = paste0("P = ", P),
-      Q_lab = paste0("Q = ", Qsurvival)
-    ),
-  aes(TR, TI)
-) +
+ggplot(pip_all |> 
+         mutate(P_lab = paste0("P = ", P),
+                Q_lab = paste0("Q = ", Qsurvival)), 
+       aes(TR, TI)) +
   geom_raster(aes(fill = invasion)) +
   scale_fill_manual(values = c("black", "white")) +
   coord_equal() +
@@ -252,24 +234,10 @@ ggplot(
   scale_y_continuous(breaks = c(0, 12, 24)) +
   facet_grid(Q_lab ~ P_lab) +
   theme_classic(base_size = 11) +
-  labs(
-    x = "Resident search duration",
-    y = "Mutant search duration"
-  ) +
+  labs(x = "Resident search duration", y = "Mutant search duration") +
   theme(
     aspect.ratio = 1,
     legend.position = "none"
   )
 
-ggsave(
-  "output/PIP_all.pdf",
-  device = cairo_pdf,
-  family = "Arial",
-  width = 6, height = 6
-)
-
-
-ggsave(
-  "output/PIP_all.svg",
-  width = 6, height = 6
-)
+ggsave_pdf_svg(file_name = "PIP_all", f_width = 6, f_height = 6)
