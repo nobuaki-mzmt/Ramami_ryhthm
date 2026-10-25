@@ -6,6 +6,7 @@
   library(broom)
   
   library(svglite)
+  library(viridis)
   library(ggplot2)
   library(ggrepel)
   library(patchwork)

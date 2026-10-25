@@ -1,9 +1,11 @@
+# model.R
+# mathematical model
 
 source("codes/source.R")
 
-# Parameters verified against the existing Fig. 5 / Fig. S5 outputs.
-# The figure data use A0 = 0.5; the manuscript caption's A0 = 1 is inconsistent.
-# Fig. 5A illustrates T = 3 h; this is not the optimum in the Fig. 5C example.
+dir.create("data_fmt", recursive = TRUE, showWarnings = FALSE)
+
+# Fig 5
 figure_parameters <- list(
   A0 = 0.5, k1 = 1, k2 = 1, n = 6,
   Fig5A = list(P = 0.25, Qsurvival = 1, search_duration = 3),
@@ -125,119 +127,120 @@ figure_parameters <- list(
       labs(x = "P", y = "Q") +
       theme(aspect.ratio = 1)
     
-    ggsave_pdf_svg(file_name = "model_results", f_width = 4, f_height = 4)
+    ggsave_pdf_svg(file_name = "Fig5B_optimal_search_duration", f_width = 4, f_height = 4)
   }
 }
 
-# evolutionary analysis ---- 
-
-mutant_ode <- function(t, state, params) {
-  with(as.list(c(state, params)), {
-    A_t <- A_t_fun(t, A0, P, k1, k2)
-    mate_rate <- ifelse(t <= TR, k1 * A_t, 0)
-    pred_rate <- k2 * P
+# evolutionary analysis ----
+{
+  mutant_ode <- function(t, state, params) {
+    with(as.list(c(state, params)), {
+      A_t <- A_t_fun(t, A0, P, k1, k2)
+      mate_rate <- ifelse(t <= TR, k1 * A_t, 0)
+      pred_rate <- k2 * P
+      
+      dS <- -(mate_rate + pred_rate) * S
+      dE <- mate_rate * S
+      dD <- pred_rate * S
+      
+      list(c(dS, dE, dD))
+    })
+  }
+  
+  solve_mutant <- function(TI, TR, A0, P, k1 = 1, k2 = 1) {
+    out <- ode(
+      y = c(S = 1, E = 0, D = 0),
+      times = seq(0, TI, by = 0.01),
+      func = mutant_ode,
+      parms = list(TR = TR, A0 = A0, P = P, k1 = k1, k2 = k2)
+    )
     
-    dS <- -(mate_rate + pred_rate) * S
-    dE <- mate_rate * S
-    dD <- pred_rate * S
+    as.data.frame(out)
+  }
+  
+  calc_SE <- function(df, TI, n = 2, Qsurvival = 1) {
+    idx <- which.min(abs(df$time - TI))
+    ST <- df$S[idx]
+    ET <- df$E[idx]
+    S_eff <- ST * Qsurvival
+    return(ET * (1 - S_eff^n) / (1 - S_eff))
+  }
+  
+  calc_fitness <- function(TI, TR, A0, P, n = 2, Qsurvival = 1, k1 = 1, k2 = 1) {
+    calc_SE(
+      df = solve_mutant(TI = TI, TR = TR, A0 = A0, P = P, k1 = k1, k2 = k2),
+      TI = TI, n = n,
+      Qsurvival = Qsurvival
+    )
+  }
+  
+  build_PIP <- function(A0 = 0.5, P = 0.25, n = 6, Qsurvival = 1, k1 = 1, k2 = 1) {
     
-    list(c(dS, dE, dD))
-  })
-}
-
-solve_mutant <- function(TI, TR, A0, P, k1 = 1, k2 = 1) {
-  out <- ode(
-    y = c(S = 1, E = 0, D = 0),
-    times = seq(0, TI, by = 0.01),
-    func = mutant_ode,
-    parms = list(TR = TR, A0 = A0, P = P, k1 = k1, k2 = k2)
-  )
+    T_vals <- seq(0.5, 24, by = 0.5)
+    
+    resident_fit <- pbsapply(
+      T_vals,
+      function(TR) {
+        calc_fitness(TI = TR, TR = TR, A0 = A0, P = P, n = n,
+                     Qsurvival = Qsurvival, k1 = k1, k2 = k2)
+      }
+    )
+    
+    resident_df <- data.frame(TR = T_vals, resident_fit = resident_fit)
+    
+    grid <- expand.grid(TR = T_vals, TI = T_vals) |>
+      left_join(resident_df, by = "TR")
+    
+    grid$mutant_fit <- pbmapply(
+      function(TR, TI) {
+        calc_fitness(TI = TI, TR = TR, A0 = A0, P = P, n = n,
+                     Qsurvival = Qsurvival, k1 = k1, k2 = k2)
+      },
+      grid$TR,
+      grid$TI
+    )
+    
+    grid$invasion <- grid$mutant_fit > grid$resident_fit
+    
+    grid$P <- P
+    grid$Qsurvival <- Qsurvival
+    
+    grid
+  }
   
-  as.data.frame(out)
-}
-
-calc_SE <- function(df, TI, n = 2, Qsurvival = 1) {
-  idx <- which.min(abs(df$time - TI))
-  ST <- df$S[idx]
-  ET <- df$E[idx]
-  S_eff <- ST * Qsurvival
-  return(ET * (1 - S_eff^n) / (1 - S_eff))
-}
-
-calc_fitness <- function(TI, TR, A0, P, n = 2, Qsurvival = 1, k1 = 1, k2 = 1) {
-  calc_SE(
-    df = solve_mutant(TI = TI, TR = TR, A0 = A0, P = P, k1 = k1, k2 = k2),
-    TI = TI, n = n,
-    Qsurvival = Qsurvival
-  )
-}
-
-build_PIP <- function(A0 = 0.5, P = 0.25, n = 6, Qsurvival = 1, k1 = 1, k2 = 1) {
+  param_grid <- expand.grid(P = c(0.25, 0.5, 1), Qsurvival = c(0.25, 0.5, 1))
   
-  T_vals <- seq(0.5, 24, by = 0.5)
-  
-  resident_fit <- pbsapply(
-    T_vals,
-    function(TR) {
-      calc_fitness(TI = TR, TR = TR, A0 = A0, P = P, n = n,
-                   Qsurvival = Qsurvival, k1 = k1, k2 = k2)
+  pip_list <- pblapply(
+    seq_len(nrow(param_grid)),
+    function(i) {
+      
+      cat("\nRunning:", "P =", param_grid$P[i], "| Q =", param_grid$Qsurvival[i], "\n")
+      
+      build_PIP(A0 = figure_parameters$A0, P = param_grid$P[i],
+                n = figure_parameters$n, Qsurvival = param_grid$Qsurvival[i],
+                k1 = figure_parameters$k1, k2 = figure_parameters$k2
+      )
     }
   )
   
-  resident_df <- data.frame(TR = T_vals, resident_fit = resident_fit)
+  pip_all <- bind_rows(pip_list)
   
-  grid <- expand.grid(TR = T_vals, TI = T_vals) |>
-    left_join(resident_df, by = "TR")
-  
-  grid$mutant_fit <- pbmapply(
-    function(TR, TI) {
-      calc_fitness(TI = TI, TR = TR, A0 = A0, P = P, n = n,
-                   Qsurvival = Qsurvival, k1 = k1, k2 = k2)
-    },
-    grid$TR,
-    grid$TI
-  )
-  
-  grid$invasion <- grid$mutant_fit > grid$resident_fit
-  
-  grid$P <- P
-  grid$Qsurvival <- Qsurvival
-  
-  grid
-}
-
-param_grid <- expand.grid(P = c(0.25, 0.5, 1), Qsurvival = c(0.25, 0.5, 1))
-
-pip_list <- pblapply(
-  seq_len(nrow(param_grid)),
-  function(i) {
-    
-    cat("\nRunning:", "P =", param_grid$P[i], "| Q =", param_grid$Qsurvival[i], "\n")
-    
-    build_PIP(A0 = figure_parameters$A0, P = param_grid$P[i],
-              n = figure_parameters$n, Qsurvival = param_grid$Qsurvival[i],
-              k1 = figure_parameters$k1, k2 = figure_parameters$k2
+  ggplot(pip_all |> 
+           mutate(P_lab = paste0("P = ", P),
+                  Q_lab = paste0("Q = ", Qsurvival)), 
+         aes(TR, TI)) +
+    geom_raster(aes(fill = invasion)) +
+    scale_fill_manual(values = c("black", "white")) +
+    coord_equal() +
+    scale_x_continuous(breaks = c(0, 12, 24)) +
+    scale_y_continuous(breaks = c(0, 12, 24)) +
+    facet_grid(Q_lab ~ P_lab) +
+    theme_classic(base_size = 11) +
+    labs(x = "Resident search duration", y = "Mutant search duration") +
+    theme(
+      aspect.ratio = 1,
+      legend.position = "none"
     )
-  }
-)
-
-pip_all <- bind_rows(pip_list)
-
-ggplot(pip_all |> 
-         mutate(P_lab = paste0("P = ", P),
-                Q_lab = paste0("Q = ", Qsurvival)), 
-       aes(TR, TI)) +
-  geom_raster(aes(fill = invasion)) +
-  scale_fill_manual(values = c("black", "white")) +
-  coord_equal() +
-  scale_x_continuous(breaks = c(0, 12, 24)) +
-  scale_y_continuous(breaks = c(0, 12, 24)) +
-  facet_grid(Q_lab ~ P_lab) +
-  theme_classic(base_size = 11) +
-  labs(x = "Resident search duration", y = "Mutant search duration") +
-  theme(
-    aspect.ratio = 1,
-    legend.position = "none"
-  )
-
-ggsave_pdf_svg(file_name = "PIP_all", f_width = 6, f_height = 6)
+  
+  ggsave_pdf_svg(file_name = "FigS5_invasion_grid", f_width = 6, f_height = 6)
+}

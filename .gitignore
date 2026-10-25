@@ -3,6 +3,7 @@ data_raw/record
 data_raw/original
 old
 output
+/data_fmt/
 
 # History files
 .Rhistory

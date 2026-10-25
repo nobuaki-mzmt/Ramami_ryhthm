@@ -1,9 +1,6 @@
-# Run from the repository root: source("codes/swarming_sensitivity.R")
-# Compare event definitions; Fig. 2 uses all subgroups independently of this threshold.
-library(dplyr)
-library(tidyr)
-library(lme4)
-library(car)
+# swarming_sensitivity.R
+
+source("codes/source.R")
 
 swarming_sensitivity <- function(df_day, threshold) {
   event_hours <- df_day |>
