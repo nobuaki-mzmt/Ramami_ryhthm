@@ -30,8 +30,9 @@ figure_parameters <- list(
   SED_ode <- function(t, state, params) {
     with(as.list(c(state, params)), {
       A_t <- A_t_fun(t, A0, P, k1, k2)
-      dS <- -(k1 * A_t + k2 * P) * S
-      dE <-  (k1 * A_t) * S
+      mate_rate <- 0.5 * k1 * A_t
+      dS <- -(mate_rate + k2 * P) * S
+      dE <- mate_rate * S
       dD <-  (k2 * P) * S
       list(c(dS, dE, dD))
     })
@@ -42,29 +43,23 @@ figure_parameters <- list(
       y = init,
       times = times,
       func = SED_ode,
+      rtol = 1e-12, atol = 1e-14,
       parms = list(A0 = A0, P = P, k1 = k1, k2 = k2)
     )
     as.data.frame(out)
   }
   
   # obtain total performance
-  calc_SE <- function(df, T_end, n = 2, Qsurvival) {
-    S_T_end <- df[df$time == T_end,]$S
-    E_T_ebd <- df[df$time == T_end,]$E
-    
-    S_eff <- S_T_end * Qsurvival
-    
-    SE <- E_T_ebd * (1 - S_eff^n) / (1 - S_eff)
-    return(SE)
+  calc_SE <- function(S, E, n, Qsurvival) {
+    S_eff <- S * Qsurvival
+    E * (1 - S_eff^n) / (1 - S_eff)
   }
-  
+
   compare_T <- function(A0, P, n = 2, Qsurvival = 1, k1 = 1, k2 = 1) {
     T_vals <- seq(0.5, 24, by = 0.5)
-    df <- solve_SED(24, A0, P, k1 = k1, k2 = k2)
-    SE_vals <- sapply(T_vals, function(T) {
-      calc_SE(df, T, n = n, Qsurvival = Qsurvival)
-    })
-    data.frame(T_vals = T_vals, SE = SE_vals)
+    df_path <- solve_SED(24, A0, P, k1, k2)
+    idx <- round(T_vals * 100) + 1L
+    data.frame(T_vals, SE = calc_SE(df_path$S[idx], df_path$E[idx], n, Qsurvival))
   }
 
   # Check the optimum for the parameter combination used in Fig. 5C.
@@ -86,28 +81,16 @@ figure_parameters <- list(
     
     res <- expand.grid(P = P_vals, Qsurvival = Q_vals)
     
-    out <- pblapply(seq_len(nrow(res)), function(i) {
-      
-      df <- compare_T(
-        A0 = figure_parameters$A0,
-        P = res$P[i],
-        n = figure_parameters$n,
-        Qsurvival = res$Qsurvival[i],
-        k1 = figure_parameters$k1, k2 = figure_parameters$k2
-      )
-      
-      idx <- which.max(df$SE)
-      
-      c(
-        best_T = df$T_vals[idx],
-        best_SE = df$SE[idx]
-      )
+    out <- pblapply(P_vals, function(P) {
+      df_path <- solve_SED(24, figure_parameters$A0, P, figure_parameters$k1, figure_parameters$k2)
+      df_path <- df_path[seq(51, nrow(df_path), by = 50), ]
+      scores <- vapply(Q_vals, function(Q) calc_SE(df_path$S, df_path$E, figure_parameters$n, Q), numeric(nrow(df_path)))
+      idx <- apply(scores, 2, which.max)
+      idx[Q_vals == 0] <- nrow(df_path)
+      data.frame(P, Qsurvival = Q_vals, best_T = df_path$time[idx], best_SE = scores[cbind(idx, seq_along(Q_vals))])
     })
-    
-    out <- do.call(rbind, out)
-    res$best_T  <- out[, "best_T"]
-    res$best_SE <- out[, "best_SE"]
-    
+    res <- bind_rows(out) |> arrange(Qsurvival, P)
+
     save(res, figure_parameters, file = "data_fmt/model_res.rda")
   }
   
@@ -119,12 +102,12 @@ figure_parameters <- list(
       geom_raster(aes(fill = best_T)) +
       geom_contour(aes(z = best_T), breaks = 23.5,
         color = "white", linewidth = 1.5) +
-      scale_fill_scico(palette = "batlow") +
+      scale_fill_scico(palette = "batlow", name = "Optimal T (h)", breaks = c(0.5, 6, 12, 18, 24)) +
       coord_cartesian(xlim=c(0, 1), ylim=c(0, 1))+
       scale_x_continuous(breaks = seq(0, 1, 0.5), labels = c("0", "0.5", "1"))+
       scale_y_continuous(breaks = seq(0, 1, 0.5), labels = c("0", "0.5", "1"))+
       theme_classic(base_size = 11) +
-      labs(x = "P", y = "Q") +
+      labs(x = "Predator density (P)", y = "Shelter survival probability (Q)") +
       theme(aspect.ratio = 1)
     
     ggsave_pdf_svg(file_name = "Fig5B_optimal_search_duration", f_width = 4, f_height = 4)
@@ -133,81 +116,21 @@ figure_parameters <- list(
 
 # evolutionary analysis ----
 {
-  mutant_ode <- function(t, state, params) {
-    with(as.list(c(state, params)), {
-      A_t <- A_t_fun(t, A0, P, k1, k2)
-      mate_rate <- ifelse(t <= TR, k1 * A_t, 0)
-      pred_rate <- k2 * P
-      
-      dS <- -(mate_rate + pred_rate) * S
-      dE <- mate_rate * S
-      dD <- pred_rate * S
-      
-      list(c(dS, dE, dD))
-    })
-  }
-  
-  solve_mutant <- function(TI, TR, A0, P, k1 = 1, k2 = 1) {
-    out <- ode(
-      y = c(S = 1, E = 0, D = 0),
-      times = seq(0, TI, by = 0.01),
-      func = mutant_ode,
-      parms = list(TR = TR, A0 = A0, P = P, k1 = k1, k2 = k2)
-    )
-    
-    as.data.frame(out)
-  }
-  
-  calc_SE <- function(df, TI, n = 2, Qsurvival = 1) {
-    idx <- which.min(abs(df$time - TI))
-    ST <- df$S[idx]
-    ET <- df$E[idx]
-    S_eff <- ST * Qsurvival
-    return(ET * (1 - S_eff^n) / (1 - S_eff))
-  }
-  
-  calc_fitness <- function(TI, TR, A0, P, n = 2, Qsurvival = 1, k1 = 1, k2 = 1) {
-    calc_SE(
-      df = solve_mutant(TI = TI, TR = TR, A0 = A0, P = P, k1 = k1, k2 = k2),
-      TI = TI, n = n,
-      Qsurvival = Qsurvival
-    )
-  }
-  
   build_PIP <- function(A0 = 0.5, P = 0.25, n = 6, Qsurvival = 1, k1 = 1, k2 = 1) {
-    
     T_vals <- seq(0.5, 24, by = 0.5)
-    
-    resident_fit <- pbsapply(
-      T_vals,
-      function(TR) {
-        calc_fitness(TI = TR, TR = TR, A0 = A0, P = P, n = n,
-                     Qsurvival = Qsurvival, k1 = k1, k2 = k2)
-      }
-    )
-    
-    resident_df <- data.frame(TR = T_vals, resident_fit = resident_fit)
-    
-    grid <- expand.grid(TR = T_vals, TI = T_vals) |>
-      left_join(resident_df, by = "TR")
-    
-    grid$mutant_fit <- pbmapply(
-      function(TR, TI) {
-        calc_fitness(TI = TI, TR = TR, A0 = A0, P = P, n = n,
-                     Qsurvival = Qsurvival, k1 = k1, k2 = k2)
-      },
-      grid$TR,
-      grid$TI
-    )
-    
-    grid$invasion <- grid$mutant_fit > grid$resident_fit
-    
-    grid$P <- P
-    grid$Qsurvival <- Qsurvival
-    
-    grid
+    df_path <- solve_SED(24, A0, P, k1, k2)
+    df_grid <- expand.grid(TR = T_vals, TI = T_vals)
+    idx_R <- round(df_grid$TR * 100) + 1L
+    idx_I <- round(pmin(df_grid$TR, df_grid$TI) * 100) + 1L
+    S_I <- df_path$S[idx_I] * exp(-k2 * P * pmax(df_grid$TI - df_grid$TR, 0))
+    df_grid$resident_fit <- calc_SE(df_path$S[idx_R], df_path$E[idx_R], n, Qsurvival)
+    df_grid$mutant_fit <- calc_SE(S_I, df_path$E[idx_I], n, Qsurvival)
+    df_grid$invasion <- df_grid$mutant_fit > df_grid$resident_fit
+    df_grid$P <- P
+    df_grid$Qsurvival <- Qsurvival
+    df_grid
   }
-  
+
   param_grid <- expand.grid(P = c(0.25, 0.5, 1), Qsurvival = c(0.25, 0.5, 1))
   
   pip_list <- pblapply(
@@ -243,4 +166,42 @@ figure_parameters <- list(
     )
   
   ggsave_pdf_svg(file_name = "FigS5_invasion_grid", f_width = 6, f_height = 6)
+}
+
+{
+  df_example <- pip_all |> filter(P == figure_parameters$Fig5C$P, Qsurvival == figure_parameters$Fig5C$Qsurvival)
+  p_pip <- ggplot(df_example, aes(TR, TI, fill = invasion)) +
+    geom_raster() +
+    annotate("text", x = 7, y = 17, label = "-", colour = "white", size = 8) +
+    annotate("text", x = 17, y = 7, label = "+", size = 7) +
+    scale_fill_manual(values = c("black", "white")) +
+    coord_equal(expand = FALSE) +
+    scale_x_continuous(breaks = c(0.5, 12, 24)) +
+    scale_y_continuous(breaks = c(0.5, 12, 24)) +
+    labs(x = "Resident search duration (h)", y = "Mutant search duration (h)") +
+    theme_classic(base_size = 11) +
+    theme(legend.position = "none")
+  ggsave_pdf_svg(file_name = "Fig5C_invasion", f_width = 4, f_height = 4, plot = p_pip)
+
+  df_curves <- bind_rows(lapply(c(figure_parameters$Fig5A$search_duration, 24), function(T) {
+    P <- figure_parameters$Fig5A$P
+    Q <- figure_parameters$Fig5A$Qsurvival
+    df_path <- solve_SED(24, figure_parameters$A0, P, figure_parameters$k1, figure_parameters$k2)
+    idx <- pmin(seq_len(nrow(df_path)), round(T * 100) + 1L)
+    S <- df_path$S[idx]
+    E <- df_path$E[idx]
+    carry <- Q * last(S)
+    df_day <- data.frame(time = df_path$time, S, E, duration = factor(T, levels = c(figure_parameters$Fig5A$search_duration, 24)))
+    bind_rows(df_day, mutate(df_day, time = time + 24, S = carry * S, E = last(E) + carry * E))
+  }))
+  df_density <- data.frame(time = rep(seq(0, 24, by = 0.01), 2), day = rep(0:1, each = 2401)) |>
+    mutate(A = A_t_fun(time, figure_parameters$A0, figure_parameters$Fig5A$P, figure_parameters$k1, figure_parameters$k2), time = time + 24 * day)
+  p_density <- ggplot(df_density, aes(time, A, group = day)) + geom_line() + labs(x = NULL, y = "Density A(t)")
+  p_search <- ggplot(df_curves, aes(time, S, colour = duration)) + geom_line() + labs(x = NULL, y = "Unpaired and alive S(t)", colour = "Search duration (h)")
+  p_encounter <- ggplot(df_curves, aes(time, E, colour = duration)) + geom_line() + labs(x = "Time (h)", y = "Paired E(t)", colour = "Search duration (h)")
+  p_curves <- (p_density / p_search / p_encounter) + plot_layout(guides = "collect") &
+    scale_x_continuous(breaks = seq(0, 48, 6)) &
+    scale_colour_manual(values = c("#164B75", "#BB5086")) &
+    theme_classic(base_size = 11) & theme(legend.position = "bottom")
+  ggsave_pdf_svg(file_name = "Fig5A_dynamics", f_width = 5, f_height = 6, plot = p_curves)
 }
