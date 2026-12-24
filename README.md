@@ -1,4 +1,4 @@
-# Timing of mate search in termites
+# README
 
 ## Article Information
 
